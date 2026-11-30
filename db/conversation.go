@@ -58,8 +58,9 @@ type Conversation struct {
 	PinnedAt     *time.Time `json:"pinned_at,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
-	// TargetGate is the per-conversation opt-in of the approval gate for asset
-	// targets (a chat has no task). false (default) = no gate.
+	// TargetGate is the per-conversation switch of the approval gate for asset
+	// targets (a chat has no task). The API defaults new conversations to on;
+	// false is an explicit opt-out.
 	TargetGate bool `json:"target_gate"`
 }
 

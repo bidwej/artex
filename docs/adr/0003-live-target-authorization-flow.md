@@ -84,9 +84,14 @@ Accepted:
 2. **Named target sets as config.** The gate approves targets one call at a
    time; there is no `config/targets/<run>.yaml` artifact that bounds a run
    up front.
-3. **Default posture.** The target gate is off by default per session and
-   the egress guard defaults to monitor mode; the strict defaults this ADR
-   assumes are hardening work, not base behavior.
+3. **Default posture.** The base shipped the target gate off by default per
+   session and the egress guard in monitor mode; the strict defaults this
+   ADR assumes are hardening work, not base behavior. This fork's
+   `hardening/target-gate-default-on` branch closes the first half: new
+   operator-created tasks and conversations (POST /api/tasks, POST
+   /api/conversations) default to the gate on, with an explicit
+   `target_gate: false` as the opt-out; schema defaults follow. The
+   egress-guard monitor default is addressed separately.
 
 Status remains **Proposed** and ADR-0001's gates remain closed: the homelab
 boundary does not move because the enforcement mechanism changed.
