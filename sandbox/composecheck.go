@@ -3,6 +3,7 @@ package sandbox
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -24,6 +25,11 @@ type composeService struct {
 	Networks    any               `yaml:"networks"` // list or map form
 	Ports       []any             `yaml:"ports"`
 	Environment map[string]string `yaml:"environment"`
+	// MemLimit and PidsLimit bound a runaway untrusted process. The sandbox
+	// guard requires both on every service: an unbounded agent can starve the
+	// host even with no network route.
+	MemLimit  any `yaml:"mem_limit"`
+	PidsLimit int `yaml:"pids_limit"`
 	// DNS is the container resolver list. Sandboxed services must pin it to
 	// loopback: with no working resolver there is no DNS-exfiltration path
 	// around the proxy (the proxy resolves names on the egress side).
@@ -130,6 +136,12 @@ func CheckCompose(path string) []string {
 	return out
 }
 
+// reCredentialEnv matches environment variable names that would hand a
+// secret to the untrusted agent process: API keys, tokens, passwords.
+// Values don't matter — the name alone is rejected, empty or not, so a
+// rotated-in key cannot ride along unnoticed.
+var reCredentialEnv = regexp.MustCompile(`(?i)(_KEY$|_TOKEN$|_SECRET$|_PASSWORD$|^PASSWORD$)`)
+
 // CheckSandboxCompose additionally verifies the sandboxed compose topology:
 // every service except the egress proxy must sit on an internal network and
 // carry HTTP(S)_PROXY pointing at the proxy — no direct off-network route.
@@ -162,6 +174,20 @@ func CheckSandboxCompose(path string, proxyService string) []string {
 	}
 	for name, svc := range cf.Services {
 		where := fmt.Sprintf("%s: service %q", path, name)
+		// Every service, proxy included, must be resource-bounded: an
+		// unbounded agent can starve the host without any network route.
+		if !limitSet(svc.MemLimit) {
+			out = append(out, where+": mem_limit is required so a runaway agent cannot starve the host")
+		}
+		if svc.PidsLimit <= 0 {
+			out = append(out, where+": pids_limit is required so a fork-bombing agent cannot exhaust the host")
+		}
+		// Images must be immutable. References through an environment
+		// variable (ARTEX_IMAGE) are the operator's runtime responsibility:
+		// they must resolve to a digest-pinned reference before boot.
+		if !strings.Contains(svc.Image, "@sha256:") && !strings.Contains(svc.Image, "${") {
+			out = append(out, where+": image must be pinned by digest (@sha256:...); a mutable tag can swap the sandbox's enforcement point")
+		}
 		if name == proxyService {
 			// even the proxy: publishing 3128 to the host turns the allowlist
 			// relay into a LAN-reachable open proxy for the allowlisted set
@@ -197,6 +223,11 @@ func CheckSandboxCompose(path string, proxyService string) []string {
 		if svc.Labels["sandbox.egress"] == "none" {
 			continue
 		}
+		for key := range svc.Environment {
+			if reCredentialEnv.MatchString(key) {
+				out = append(out, where+": environment key "+key+" looks like a credential; secrets must not reach the untrusted agent (ADR-0001 credential gate)")
+			}
+		}
 		for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
 			proxy, ok := svc.Environment[key]
 			if !ok {
@@ -214,6 +245,22 @@ func CheckSandboxCompose(path string, proxyService string) []string {
 		}
 	}
 	return out
+}
+
+// limitSet reports whether a compose mem_limit-style value is present and
+// not zero (compose accepts strings like "512m" and bare numbers).
+func limitSet(v any) bool {
+	switch t := v.(type) {
+	case nil:
+		return false
+	case string:
+		return t != "" && t != "0"
+	case int:
+		return t > 0
+	case float64:
+		return t > 0
+	}
+	return true
 }
 
 // proxyTargets reports whether the HTTP_PROXY URL's host is one of the

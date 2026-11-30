@@ -26,6 +26,8 @@ services:
     command: ["-f", "/etc/squid/squid.conf", "-N"]
     volumes:
       - ./sandbox/squid.conf:/etc/squid/squid.conf:ro
+    mem_limit: 256m
+    pids_limit: 100
     networks:
       artex-sandbox:
         ipv4_address: 10.89.10.2
@@ -36,13 +38,19 @@ services:
     image: postgres@sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30 # postgres:16-alpine, pinned 2026-11-30
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-artex}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the environment}
       POSTGRES_DB: ${POSTGRES_DB:-artex}
+      # The sandbox network is internal with no off-network route and only two
+      # attached services, so postgres trusts its single client: no password
+      # exists to leak into the untrusted agent's environment (ADR-0001
+      # credential gate). Never copy this setting outside the sandbox.
+      POSTGRES_HOST_AUTH_METHOD: trust
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-artex} -d ${POSTGRES_DB:-artex}"]
       interval: 5s
       timeout: 3s
       retries: 10
+    mem_limit: 512m
+    pids_limit: 100
     dns:
       - 127.0.0.1 # no resolver: postgres has no name to resolve
     networks:
@@ -60,10 +68,15 @@ services:
       egress-proxy:
         condition: service_started
     environment:
-      # Static IPs, not service names: the sandbox has no working DNS.
-      ARTEX_PG_DSN: postgres://${POSTGRES_USER:-artex}:${POSTGRES_PASSWORD}@10.89.10.3:5432/${POSTGRES_DB:-artex}?sslmode=disable
+      # Static IPs, not service names: the sandbox has no working DNS. No
+      # password: postgres trusts this one client on the isolated network
+      # (see the postgres service), so no credential crosses into the agent.
+      ARTEX_PG_DSN: postgres://${POSTGRES_USER:-artex}@10.89.10.3:5432/${POSTGRES_DB:-artex}?sslmode=disable
       ARTEX_LLM_PROVIDER: ${ARTEX_LLM_PROVIDER:-}
       ARTEX_LLM_MODEL: ${ARTEX_LLM_MODEL:-}
+      # The LLM endpoint, if any, must be reachable through the egress proxy
+      # and allowlisted in config/egress.yaml. Never hand the agent a provider
+      # API key: the guard rejects *_KEY/*_TOKEN/*_SECRET/*_PASSWORD env here.
       ARTEX_LLM_BASE_URL: ${ARTEX_LLM_BASE_URL:-}
       HTTP_PROXY: http://10.89.10.2:3128
       HTTPS_PROXY: http://10.89.10.2:3128
@@ -71,11 +84,14 @@ services:
       https_proxy: http://10.89.10.2:3128
       NO_PROXY: ""
       no_proxy: ""
+    mem_limit: 2g
+    pids_limit: 512
     dns:
       - 127.0.0.1 # no resolver: the proxy does all name resolution
     volumes:
       - ./data:/app/data
-      - ./skills:/app/skills
+      # Read-only: the agent must not rewrite its own skill definitions.
+      - ./skills:/app/skills:ro
     networks:
       artex-sandbox:
         ipv4_address: 10.89.10.4

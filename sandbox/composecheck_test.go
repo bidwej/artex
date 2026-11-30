@@ -52,15 +52,21 @@ func TestRepoComposeFilesStayInBounds(t *testing.T) {
 const sandboxCompose = `
 services:
   egress-proxy:
-    image: ubuntu/squid:latest
+    image: squid@sha256:aaaa
+    mem_limit: 256m
+    pids_limit: 100
     networks: [sandbox, egress]
   postgres:
-    image: postgres:16-alpine
+    image: postgres@sha256:bbbb
+    mem_limit: 512m
+    pids_limit: 100
     networks: [sandbox]
     dns: [127.0.0.1]
     labels: {sandbox.egress: none}
   artex:
-    image: artex:test
+    image: ${ARTEX_IMAGE}
+    mem_limit: 2g
+    pids_limit: 512
     networks: [sandbox]
     dns: [127.0.0.1]
     environment:
@@ -87,7 +93,9 @@ func TestSandboxTopologyGuard(t *testing.T) {
 	}
 	noEgress := strings.Replace(sandboxCompose,
 		`  artex:
-    image: artex:test
+    image: ${ARTEX_IMAGE}
+    mem_limit: 2g
+    pids_limit: 512
     networks: [sandbox]
     dns: [127.0.0.1]
     environment:
@@ -95,7 +103,9 @@ func TestSandboxTopologyGuard(t *testing.T) {
       HTTPS_PROXY: http://egress-proxy:3128
       NO_PROXY: ""`,
 		`  artex:
-    image: artex:test
+    image: ${ARTEX_IMAGE}
+    mem_limit: 2g
+    pids_limit: 512
     networks: [sandbox]
     dns: [127.0.0.1]
     labels: {sandbox.egress: none}
@@ -161,6 +171,27 @@ networks:
 services:
   egress-proxy: {image: squid, networks: [sandbox, egress], ports: ["3128:3128"]}
   artex: {image: artex, networks: [sandbox], dns: [127.0.0.1], environment: {HTTP_PROXY: "http://egress-proxy:3128"}}
+networks:
+  sandbox: {internal: true}
+`,
+		"unbounded-agent": `
+services:
+  egress-proxy: {image: squid@sha256:aaaa, mem_limit: 256m, pids_limit: 100, networks: [sandbox, egress]}
+  artex: {image: artex@sha256:cccc, networks: [sandbox], dns: [127.0.0.1], environment: {HTTP_PROXY: "http://egress-proxy:3128"}}
+networks:
+  sandbox: {internal: true}
+`,
+		"mutable-image": `
+services:
+  egress-proxy: {image: squid@sha256:aaaa, mem_limit: 256m, pids_limit: 100, networks: [sandbox, egress]}
+  artex: {image: artex:latest, mem_limit: 2g, pids_limit: 512, networks: [sandbox], dns: [127.0.0.1], environment: {HTTP_PROXY: "http://egress-proxy:3128"}}
+networks:
+  sandbox: {internal: true}
+`,
+		"credential-env": `
+services:
+  egress-proxy: {image: squid@sha256:aaaa, mem_limit: 256m, pids_limit: 100, networks: [sandbox, egress]}
+  artex: {image: artex@sha256:cccc, mem_limit: 2g, pids_limit: 512, networks: [sandbox], dns: [127.0.0.1], environment: {HTTP_PROXY: "http://egress-proxy:3128", OPENAI_API_KEY: "x"}}
 networks:
   sandbox: {internal: true}
 `,

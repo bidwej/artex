@@ -26,10 +26,14 @@ Each rule is a suffix regex over bare hostnames:
 
 ```yaml
 version: 1
+bind: 10.89.10.2   # the proxy's address on the internal network; required
 allow:
   - name: example-docs
     pattern: 'example\.com$'
 ```
+
+- `bind` is where the proxy listens. It must be a specific IP — a wildcard
+  listener would be an open relay on the proxy's egress-side interface.
 
 - `example\.com$` allows `example.com` and `api.example.com`; it denies
   `notexample.com`, `evil-example.com`, and `example.com.evil.org`
@@ -66,10 +70,28 @@ service missing its proxy route — fix the config before booting.
 file in the repo. It fails before any container boots if a change:
 
 - sets `network_mode: host` or `pid: host`,
-- sets `privileged: true`,
+- sets `privileged: true` or adds `NET_ADMIN`/`NET_RAW`/`SYS_ADMIN` caps,
 - mounts a container-runtime socket,
+- publishes a port (exposing the proxy or the untrusted agent to the host),
 - detaches `artex` from the internal network or removes its `HTTP_PROXY`
-  route through `egress-proxy`, or sets a non-empty `NO_PROXY`.
+  route through `egress-proxy`, or sets a non-empty `NO_PROXY`,
+- pins DNS to anything but loopback (a live resolver is a DNS-exfil path),
+- uses a mutable image tag in the sandbox compose (a re-push could swap the
+  enforcement point),
+- omits `mem_limit`/`pids_limit` on any sandbox service (a runaway or
+  fork-bombing agent would starve the host), or
+- hands the agent a credential-looking environment variable (`*_KEY`,
+  `*_TOKEN`, `*_SECRET`, `*_PASSWORD`).
+
+## Credentials inside the sandbox
+
+The compose file must not pass the agent any secret: the guard rejects
+credential-looking environment keys outright. The database needs no
+password — postgres trusts its single client on the isolated internal
+network (`POSTGRES_HOST_AUTH_METHOD=trust`, scoped to this sandbox and
+the guard and must never be copied elsewhere). An LLM endpoint, if used,
+is reached through the proxy and allowlisted by hostname; provider keys
+stay outside the sandbox entirely.
 
 `docker-compose.bench.yml` (the local TSec benchmark harness) is excluded
 from the guard by name with its reason recorded in the test; it is not a
@@ -96,6 +118,13 @@ cleans up its networks and containers even on failure.
 
 ## Known limits
 
-- The sandbox constrains the network, not the provenance of the image or
-  the handling of credentials; those gates remain open in
-  [ADR-0001](adr/0001-artex-homelab-safety-boundary.md).
+- The sandbox constrains the network, resources, and credential flow, but
+  not the provenance of the images: digest pinning guarantees immutability,
+  not trust. The provenance/signing gate and the live-target authorization
+  gate remain open in
+  [ADR-0001](adr/0001-artex-homelab-safety-boundary.md), and ARTEX remains
+  unapproved for scanning the bidwej homelab.
+- The runtime guard is opt-in (it pulls images and fetches a real
+  allowlisted host). Run it after any change to `sandbox/`, the sandbox
+  compose, or the rendered proxy config, and after any Podman/Squid
+  upgrade.

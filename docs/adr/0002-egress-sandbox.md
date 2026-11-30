@@ -102,3 +102,27 @@ same fail-in-`go test` style and were re-verified live the same day:
 Live runtime guard (`ARTEX_RUNTIME_GUARD=1 go test -tags guard ./sandbox/`)
 re-run 2026-11-30 after these changes: direct egress blocked, DNS pinned,
 allowlist enforced, proxy self-reach blocked.
+
+## Amendment 2026-11-30 (second): credentials, resources, immutability
+
+The remaining residuals from the audit were closed the same day:
+
+1. **No credential crosses into the agent.** Postgres now trusts its
+   single client on the isolated internal network
+   (`POSTGRES_HOST_AUTH_METHOD=trust`, sandbox-scoped), so the DSN carries
+   no password and `POSTGRES_PASSWORD` is gone from the compose file. The
+   sandbox guard rejects any environment variable on a sandboxed service
+   whose name looks like a credential (`*_KEY`, `*_TOKEN`, `*_SECRET`,
+   `*_PASSWORD`) — a rotated-in key cannot ride along unnoticed. An LLM
+   endpoint is reached only through the allowlisted proxy; provider keys
+   never enter the sandbox.
+2. **Resource bounds.** Every sandbox service now carries `mem_limit` and
+   `pids_limit`, and the guard requires both: the boundary had no answer
+   to a runaway or fork-bombing agent starving the host.
+3. **Skill integrity.** The `./skills` mount is read-only; the agent can
+   no longer rewrite its own skill definitions.
+4. **Immutable enforcement points, enforced.** Beyond pinning the two
+   infrastructure images by digest, the guard now rejects any sandbox
+   compose image without a `@sha256:` digest (references through
+   `ARTEX_IMAGE` are the operator's documented runtime responsibility and
+   must resolve to a digest before boot).
