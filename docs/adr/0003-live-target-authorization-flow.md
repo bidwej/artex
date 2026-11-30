@@ -62,3 +62,31 @@ is checked by code or by a named human, not by convention:
   limits, and review record are all artifacts, not memory.
 - The homelab remains out of scope unless a future ADR names it explicitly
   and the owner accepts that risk in writing.
+
+## Addendum 2026-11-29: the BaaRai base implements the enforcement core
+
+The re-base onto BaaRai v0.7.0 (see ADR-0002's addendum) changes what
+remains to be built. The base's target gate already implements, in-tree and
+code-verified: per-target human approval before a tool call may reach a new
+destination (`intercept.CheckTargets`/`RequestTargets`), approvals that pin
+the resolved addresses and are re-checked at dial time (the PinnedDialer,
+max 3 passes — DNS-rebind resistant), approval timeouts that default to
+deny, and a full audit trail of decisions. That maps onto decisions 1
+(named target set), 2 (human authorization), and 4 (kill path via task stop
+plus gate blocks) of the proposal.
+
+What the base does **not** provide, and this ADR still owns if it is ever
+Accepted:
+
+1. **Expiring authorizations.** Pins persist until revoked; the 4-hour
+   expiry and the target-set hash binding of decision 2 are policy the
+   operator must enforce manually or a future change must add.
+2. **Named target sets as config.** The gate approves targets one call at a
+   time; there is no `config/targets/<run>.yaml` artifact that bounds a run
+   up front.
+3. **Default posture.** The target gate is off by default per session and
+   the egress guard defaults to monitor mode; the strict defaults this ADR
+   assumes are hardening work, not base behavior.
+
+Status remains **Proposed** and ADR-0001's gates remain closed: the homelab
+boundary does not move because the enforcement mechanism changed.

@@ -3,6 +3,18 @@
 Decision and remediation order: [ADR-0001](docs/adr/0001-artex-homelab-safety-boundary.md)
 and the [scanner readiness guide](docs/guides/homelab-scanner-readiness.md).
 
+> **Re-base notice (2026-11-29).** The fork has been re-based from the
+> archived v0.3.15 line to [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX)
+> v0.7.0 (checkout `16d3a3f`). **This review covers the old baseline only**;
+> its findings below are retained as history and as a checklist for the new
+> baseline, where the guard, environment-scrub, `os.Root`, and Playwright
+> pinning findings are already fixed upstream. A fresh review of the BaaRai
+> base (executor identity, egress-guard defaults, built-in rule integrity,
+> listener/auth exposure) is outstanding before this document can certify
+> anything about the current tree. Verified on the new base so far: it
+> builds (`go build ./...`) and its `guard`, `intercept`, and `egress`
+> package tests pass on go1.27.0 windows/amd64.
+
 Reviewed 2026-11-29. This is a static source and dependency review of the
 standalone `bidwej/artex` fork; it is not a deployment or runtime approval.
 

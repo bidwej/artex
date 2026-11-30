@@ -1,3 +1,5 @@
+> **Fork notice (bidwej/artex).** This fork tracks [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX) as its engine base. On top of upstream it adds a homelab safety boundary ([AGENTS.md](AGENTS.md), [ADR-0001](docs/adr/0001-artex-homelab-safety-boundary.md)): ARTEX is **not approved to scan the bidwej homelab**, must never receive homelab credentials, and its agent processes are treated as untrusted. Read [SECURITY_REVIEW.md](SECURITY_REVIEW.md) and the [scanner readiness guide](docs/guides/homelab-scanner-readiness.md) before running anything.
+
 <div align="center">
 
 <img src="web/public/logo.svg" width="84" alt="ARTEX logo" />

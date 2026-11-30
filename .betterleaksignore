@@ -1,0 +1,19 @@
+# Test fixtures that deliberately serialize a "password" field with an obvious dummy value; not credentials.
+server/auth_test.go:generic-password:54
+traffic/traffic_store_test.go:generic-password:77
+traffic/traffic_store_test.go:generic-password:121
+db/assets_test.go:generic-password:422
+notify/mask_test.go:generic-password:151
+notify/mask_test.go:generic-password:158
+
+# Old upstream history contains local benchmark/docs/fixture examples only.
+# Exact commit fingerprints; current-tree fixtures use dummy values.
+4c42c70a84e8f0bceb0a90e01ccf80020c94ca9a:bench/entrypoint_v2.sh:generic-credential-uri:33
+37bb386f974533dcd99b101efe9c5c22870bb754:bench/entrypoint.sh:generic-credential-uri:32
+37bb386f974533dcd99b101efe9c5c22870bb754:bench/.env.example:generic-password:5
+5962826f2d68b00edd274db0c509a5ae7d1b86d0:web/src/lib/mock/data.ts:curl-auth-user:629
+ee97991a5e63e29b6c1d84fde242890ccda6c616:README.md:generic-password:106
+0ef8561411dd1757e41ba3c45d1436e1fd3774f1:.env.example:generic-password:4
+0ef8561411dd1757e41ba3c45d1436e1fd3774f1:db/assets_test.go:generic-password:417
+0ef8561411dd1757e41ba3c45d1436e1fd3774f1:web/src/lib/mock/data.ts:curl-auth-user:252
+0ef8561411dd1757e41ba3c45d1436e1fd3774f1:web/src/lib/mock/data.ts:curl-auth-user:370

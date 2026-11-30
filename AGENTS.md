@@ -8,9 +8,14 @@ workflows, configuration, or documentation.
 - This repository is a separate high-risk scanner project. `apps/security` owns
   homelab assessment stages and may not import, discover, or depend on ARTEX.
 - ARTEX is **not approved to scan bidwej homelab**. Do not run it against live
-  homelab systems or connect it to homelab credentials. Its current arbitrary
-  command, shell, MCP, and network capabilities require an enforced per-run
-  scope and an OS/container egress boundary before any such use.
+  homelab systems or connect it to homelab credentials. This fork is based on
+  [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX), whose tree ships in-tree
+  enforcement (the `guard`/`intercept` tool-call gate and target gate,
+  `traffic` capture, `egress-guard`); treat those controls as unreviewed for
+  this fork's purposes — their strict modes default off (target gate per
+  session, egress-guard monitor mode) and the re-based tree has not passed an
+  independent review. ADR-0001's gates remain the authority on what is
+  required before any live use.
 - Do not read, locate, or depend on the homelab infra checkout or Ansible Vault.
   Never mount the Docker socket, host secrets, or the infra tree into ARTEX.
 - Keep testing local or on disposable synthetic targets. Any future live-target

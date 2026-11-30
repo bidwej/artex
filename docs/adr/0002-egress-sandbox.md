@@ -1,6 +1,11 @@
 # ADR-0002: Enforced egress sandbox with a config-driven allowlist
 
-**Status:** Accepted (sandbox layer implemented; gate evidence below)
+**Status:** Superseded 2026-11-29 by the BaaRai v0.7.0 re-base. The Squid
+sandbox implementation was dropped; its successor is the base's in-tree
+enforcement (`guard`/`intercept` tool-call gate and target gate, `traffic`
+capture, `egress`/`egress-guard` network egress). This ADR is kept as the
+accepted design history of the sandbox and as the record of rigor goals the
+successor must meet (see the addendum below).
 **Date:** 2026-11-29
 
 ## Context
@@ -147,3 +152,33 @@ The remaining residuals from the audit were closed the same day:
    Linux/macOS — and smoke-tests the guard once at install time.
    Continuous assurance no longer depends on someone remembering the
    opt-in flag.
+
+## Addendum 2026-11-29: superseded by the BaaRai v0.7.0 re-base
+
+The fork was re-based from the archived v0.3.15 line onto
+[BaaRai/ARTEX](https://github.com/BaaRai/ARTEX) v0.7.0 (checkout `16d3a3f`,
+verified by build and the base's own `guard`/`intercept`/`egress` tests).
+The Squid sandbox (`docker-compose.sandbox.yml`, `config/egress.yaml`,
+`cmd/sandboxcheck`, the runtime guard task) was removed rather than ported:
+the base already enforces at layers the sandbox never reached — a fail-closed
+PreToolUse rule gate on Bash/WebFetch/shell/file/MCP tools, a target gate
+with human-approved address pins re-checked at dial time, in-tree traffic
+capture, and a DNS-driven egress allowlist (`egress-guard/`).
+
+Residual gaps the successor must close before it counts as fully replacing
+this sandbox (tracked as hardening work, not yet done):
+
+1. `egress-guard` defaults to **monitor** mode; the sandbox was fail-closed
+   from boot. Enforce mode, the IPv6 gap, and the gateway-bypass caveat need
+   addressing.
+2. The sandbox pinned every enforcement-point image by digest and rejected
+   unpinned ones in `go test`; the base's compose files use mutable tags.
+3. The sandbox's per-service `mem_limit`/`pids_limit` guard has no direct
+   equivalent in the base's default deployment.
+4. The sandbox denied *egress to non-allowlisted destinations*; the base's
+   target gate governs *targets the agent names in tool calls*. Exfiltration
+   through an allowed destination (e.g. an allowlisted LLM endpoint) remains
+   admitted by both designs.
+
+Items 1-3 are configuration/build hardening; item 4 is a shared, documented
+residual that only a separate content-filtering layer would close.
