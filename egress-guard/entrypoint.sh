@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # egress-guard entrypoint.
-#   EGRESS_MODE           monitor (default: log only) | enforce (log + reject) | off (DNS only)
+#   EGRESS_MODE           enforce (default: log + reject) | monitor (log only) | off (DNS only)
 #   ARTEX_SUBNET          the ARTEX docker network (must match docker-compose.yml)
 #   ARTEX_GATEWAY         bridge gateway IP; dnsmasq listens here
 #   ARTEX_SUBNET6         optional IPv6 subnet; when set, enforce also drops its egress
 #   EGRESS_FILTER_GATEWAY 1 = in enforce, also drop non-DNS traffic from the subnet to the
-#                         host/gateway (closes the host-proxy bypass). Off by default because
-#                         it edits the host INPUT chain. See README "Known gaps".
+#                         host/gateway (closes the host-proxy bypass). Default 1 (strict);
+#                         set EGRESS_FILTER_GATEWAY=0 to leave the host INPUT chain alone.
+#                         See README "Known gaps".
 #   UPSTREAM_DNS          comma-separated upstream resolvers; empty = host /etc/resolv.conf
 #   IPSET_TIMEOUT         seconds a resolved IP stays allowed after its last lookup (default 21600)
 #
@@ -17,11 +18,11 @@
 # guard comes up cleanly. In monitor/off mode a setup failure is non-fatal by design (log only).
 set -Eeuo pipefail   # -E so the ERR trap fires for failures inside functions (apply_rules)
 
-MODE="${EGRESS_MODE:-monitor}"
+MODE="${EGRESS_MODE:-enforce}"
 SUBNET="${ARTEX_SUBNET:?ARTEX_SUBNET required}"
 GW="${ARTEX_GATEWAY:?ARTEX_GATEWAY required}"
 SUBNET6="${ARTEX_SUBNET6:-}"
-FILTER_GW="${EGRESS_FILTER_GATEWAY:-0}"
+FILTER_GW="${EGRESS_FILTER_GATEWAY:-1}"
 TIMEOUT="${IPSET_TIMEOUT:-21600}"
 LISTS=/etc/egress-guard
 LOGDIR=/var/log/egress

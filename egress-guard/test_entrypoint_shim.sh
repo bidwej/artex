@@ -13,10 +13,37 @@ IP6_STATE="$TMP/ip6_rules.txt"
 touch "$IP6_STATE"
 
 # Minimal iptables / ipset / dnsmasq shims
-cat > "$TMP/bin/iptables" <<'SHIM'
+IPT_STATE="$TMP/ipt_rules.txt"
+touch "$IPT_STATE"
+
+cat > "$TMP/bin/iptables" <<SHIM
 #!/usr/bin/env bash
-if [ "${1:-}" = "-C" ] || [ "${2:-}" = "-C" ] || [ "${3:-}" = "-C" ]; then exit 1; fi
-exit 0
+STATE="$IPT_STATE"
+case "\$1" in
+  -L) exit 0 ;;
+  -t)
+    # nat table ops: -C must report "not found" or while-loops never end;
+    # nothing else on the nat table needs state for these tests.
+    [ "\${3:-}" = "-C" ] && exit 1
+    exit 0
+    ;;
+  -I)
+    shift 3
+    echo "\$*" >> "\$STATE"
+    exit 0
+    ;;
+  -C)
+    shift 2
+    grep -Fxq -- "\$*" "\$STATE"
+    ;;
+  -D)
+    shift 2
+    grep -Fxv -- "\$*" "\$STATE" > "\$STATE.tmp" || true
+    mv "\$STATE.tmp" "\$STATE"
+    exit 0
+    ;;
+  *) exit 0 ;;
+esac
 SHIM
 cp "$TMP/bin/iptables" "$TMP/bin/iptables-nft"
 
@@ -107,6 +134,34 @@ if ! grep -q "artex-egress-bootstrap-deny" "$IP6_STATE"; then
   exit 1
 fi
 echo "PASS: dnsmasq --test failure keeps bootstrap-deny in place (fail-closed)"
+
+# Test 3a: no EGRESS_MODE defaults to enforce and fails closed on setup error
+: > "$IPT_STATE"; : > "$IP6_STATE"
+set +e
+PATH="$TMP/bin:$PATH" IPTABLES_BIN="$TMP/bin/iptables" IP6TABLES_BIN="$TMP/bin/ip6tables"   FAIL_DNSMASQ_TEST=1 DNSMASQ_STARTED_FILE="$TMP/started3a"   ARTEX_SUBNET=172.31.250.0/24 ARTEX_GATEWAY=172.31.250.1   bash "$TMP/entrypoint_test.sh" >/tmp/eg418_t3a.log 2>&1
+rc=$?
+set -e
+if [ "$rc" -eq 0 ]; then
+  echo "FAIL: entrypoint exited 0 without EGRESS_MODE when dnsmasq --test failed; default is not enforce"
+  exit 1
+fi
+if ! grep -q "artex-egress-bootstrap-deny" "$IPT_STATE"; then
+  echo "FAIL: default-mode bootstrap-deny missing; default is not enforce (or not fail-closed)"
+  exit 1
+fi
+echo "PASS: unset EGRESS_MODE defaults to enforce, fail-closed on setup error"
+
+# Test 3b: the gateway filter is on by default in enforce (host INPUT chain)
+: > "$IPT_STATE"; : > "$IP6_STATE"
+set +e
+PATH="$TMP/bin:$PATH" IPTABLES_BIN="$TMP/bin/iptables" IP6TABLES_BIN="$TMP/bin/ip6tables"   DNSMASQ_STARTED_FILE="$TMP/started3b"   EGRESS_MODE=enforce ARTEX_SUBNET=172.31.250.0/24 ARTEX_GATEWAY=172.31.250.1   bash "$TMP/entrypoint_test.sh" >/tmp/eg418_t3b.log 2>&1
+set -e
+test -f "$TMP/started3b" || { echo "FAIL: dnsmasq did not start (3b)"; cat /tmp/eg418_t3b.log; exit 1; }
+if ! grep -q "ARTEX-EGRESS-HOST" "$IPT_STATE"; then
+  echo "FAIL: gateway INPUT filter absent; EGRESS_FILTER_GATEWAY should default on in enforce"
+  exit 1
+fi
+echo "PASS: gateway filter (host INPUT) on by default in enforce"
 
 # Test 3: selftest.sh must exit non-zero when fail > 0
 if ! tail -n 3 "$DIR/selftest.sh" | grep -qE 'fail.*-eq 0|exit'; then
