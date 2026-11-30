@@ -22,6 +22,10 @@ type composeService struct {
 	Volumes     []any             `yaml:"volumes"`
 	Networks    any               `yaml:"networks"` // list or map form
 	Environment map[string]string `yaml:"environment"`
+	// DNS is the container resolver list. Sandboxed services must pin it to
+	// loopback: with no working resolver there is no DNS-exfiltration path
+	// around the proxy (the proxy resolves names on the egress side).
+	DNS []string `yaml:"dns"`
 	// Labels is the compose `labels:` map; sandbox.egress=none opts a service
 	// out of the HTTP_PROXY requirement (e.g. postgres, which never makes
 	// outbound HTTP calls). The opt-out is per-service and explicit so a
@@ -33,26 +37,47 @@ type composeNetwork struct {
 	Internal bool `yaml:"internal"`
 }
 
-// networkNames accepts both compose forms: `networks: [a, b]` (list) and
-// `networks: {a: {}, b: null}` (map with per-network aliases).
-func networkNames(v any) []string {
+type networkRef struct {
+	name string
+	ip   string
+}
+
+// networkRefs accepts both compose forms: `networks: [a, b]` (list) and
+// `networks: {a: {ipv4_address: …}}` (map with per-network settings).
+func networkRefs(v any) []networkRef {
 	switch t := v.(type) {
 	case []any:
-		out := make([]string, 0, len(t))
+		out := make([]networkRef, 0, len(t))
 		for _, item := range t {
 			if s, ok := item.(string); ok {
-				out = append(out, s)
+				out = append(out, networkRef{name: s})
 			}
 		}
 		return out
 	case map[string]any:
-		out := make([]string, 0, len(t))
-		for name := range t {
-			out = append(out, name)
+		out := make([]networkRef, 0, len(t))
+		for name, raw := range t {
+			ref := networkRef{name: name}
+			if m, ok := raw.(map[string]any); ok {
+				if ip, ok := m["ipv4_address"].(string); ok {
+					ref.ip = ip
+				}
+			}
+			out = append(out, ref)
 		}
 		return out
 	}
 	return nil
+}
+
+// networkNames is networkRefs projected to names.
+func networkNames(v any) []string {
+	refs := networkRefs(v)
+	out := make([]string, 0, len(refs))
+	for _, r := range refs {
+		out = append(out, r.name)
+	}
+	return out
 }
 
 // CheckCompose statically guards one compose file against sandbox escapes.
@@ -108,6 +133,17 @@ func CheckSandboxCompose(path string, proxyService string) []string {
 			internal[netName] = true
 		}
 	}
+	// The proxy may be referenced by its service name (compose-provided DNS)
+	// or by a static ipv4_address (pinned-DNS deployments); either is a valid
+	// proxy target for the sandboxed services.
+	proxyAddrs := map[string]bool{proxyService: true}
+	if proxy, ok := cf.Services[proxyService]; ok {
+		for _, ref := range networkRefs(proxy.Networks) {
+			if ref.ip != "" {
+				proxyAddrs[ref.ip] = true
+			}
+		}
+	}
 	for name, svc := range cf.Services {
 		where := fmt.Sprintf("%s: service %q", path, name)
 		if name == proxyService {
@@ -122,16 +158,40 @@ func CheckSandboxCompose(path string, proxyService string) []string {
 		if !onInternal {
 			out = append(out, where+": not attached to an internal network; it has an unguarded route out")
 		}
+		// DNS must be pinned to loopback on every sandboxed service. A real
+		// resolver here is an exfiltration channel that bypasses the proxy
+		// entirely (TXT records, DNS-over-HTTPS bootstrap, etc.).
+		loopbackOnly := len(svc.DNS) > 0
+		for _, d := range svc.DNS {
+			if d != "127.0.0.1" && d != "::1" {
+				loopbackOnly = false
+			}
+		}
+		if !loopbackOnly {
+			out = append(out, where+": dns must be pinned to loopback (127.0.0.1); a live resolver is a proxy bypass")
+		}
 		if svc.Labels["sandbox.egress"] == "none" {
 			continue
 		}
 		proxy, ok := svc.Environment["HTTP_PROXY"]
-		if !ok || !strings.Contains(proxy, proxyService) {
-			out = append(out, where+": HTTP_PROXY must route through the "+proxyService+" service")
+		if !ok || !proxyTargets(proxy, proxyAddrs) {
+			out = append(out, where+": HTTP_PROXY must route through the "+proxyService+" service or its static address")
 		}
 		if svc.Environment["NO_PROXY"] != "" {
 			out = append(out, where+": NO_PROXY must be empty inside the sandbox")
 		}
 	}
 	return out
+}
+
+// proxyTargets reports whether the HTTP_PROXY URL's host is one of the
+// accepted proxy identifiers (service name or static address).
+func proxyTargets(proxyURL string, targets map[string]bool) bool {
+	rest := strings.TrimPrefix(proxyURL, "http://")
+	rest = strings.TrimPrefix(rest, "https://")
+	host := rest
+	if i := strings.IndexAny(rest, ":/"); i >= 0 {
+		host = rest[:i]
+	}
+	return targets[host]
 }

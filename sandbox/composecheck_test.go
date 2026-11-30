@@ -53,10 +53,16 @@ const sandboxCompose = `
 services:
   egress-proxy:
     image: ubuntu/squid:latest
+    networks: [sandbox, egress]
+  postgres:
+    image: postgres:16-alpine
     networks: [sandbox]
+    dns: [127.0.0.1]
+    labels: {sandbox.egress: none}
   artex:
     image: artex:test
     networks: [sandbox]
+    dns: [127.0.0.1]
     environment:
       HTTP_PROXY: http://egress-proxy:3128
       HTTPS_PROXY: http://egress-proxy:3128
@@ -83,6 +89,7 @@ func TestSandboxTopologyGuard(t *testing.T) {
 		`  artex:
     image: artex:test
     networks: [sandbox]
+    dns: [127.0.0.1]
     environment:
       HTTP_PROXY: http://egress-proxy:3128
       HTTPS_PROXY: http://egress-proxy:3128
@@ -90,6 +97,7 @@ func TestSandboxTopologyGuard(t *testing.T) {
 		`  artex:
     image: artex:test
     networks: [sandbox]
+    dns: [127.0.0.1]
     labels: {sandbox.egress: none}
     environment: {}`, 1)
 	if findings := CheckSandboxCompose(writeCompose(t, noEgress), "egress-proxy"); len(findings) > 0 {
@@ -116,8 +124,22 @@ networks:
 `,
 		"nonempty-no-proxy": `
 services:
-  egress-proxy: {image: squid, networks: [sandbox]}
-  artex: {image: artex, networks: [sandbox], environment: {HTTP_PROXY: "http://egress-proxy:3128", NO_PROXY: "example.com"}}
+  egress-proxy: {image: squid, networks: [sandbox, egress]}
+  artex: {image: artex, networks: [sandbox], dns: [127.0.0.1], environment: {HTTP_PROXY: "http://egress-proxy:3128", NO_PROXY: "example.com"}}
+networks:
+  sandbox: {internal: true}
+`,
+		"live-resolver-dns": `
+services:
+  egress-proxy: {image: squid, networks: [sandbox, egress]}
+  artex: {image: artex, networks: [sandbox], dns: [10.0.0.10], environment: {HTTP_PROXY: "http://egress-proxy:3128"}}
+networks:
+  sandbox: {internal: true}
+`,
+		"unpinned-dns": `
+services:
+  egress-proxy: {image: squid, networks: [sandbox, egress]}
+  artex: {image: artex, networks: [sandbox], environment: {HTTP_PROXY: "http://egress-proxy:3128"}}
 networks:
   sandbox: {internal: true}
 `,

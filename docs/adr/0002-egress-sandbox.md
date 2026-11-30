@@ -39,10 +39,10 @@ Config-only restrictions are a request, not a guard.
    A live runtime guard (`TestRuntimeEgress`, build tag `guard`, opt-in via
    `ARTEX_RUNTIME_GUARD=1`) stands the topology up in Podman — internal
    network, rendered Squid ACL, throwaway client — and verifies end to end
-   that direct egress has no route, the proxy serves an allowlisted host,
-   denies a non-allowlisted one, and refuses proxy self-reach. Verified
-   2026-11-29 on the Windows/Podman host: direct egress blocked, allowlist
-   enforced, proxy self-reach blocked.
+   that direct egress has no route, DNS is pinned so no name-resolution
+   exfiltration path exists, the proxy serves an allowlisted host, denies a
+   non-allowlisted one, and refuses proxy self-reach. Verified
+   2026-11-29/30 on the Windows/Podman host: all probes held.
 4. **Fail closed everywhere.** An empty or missing allowlist denies
    everything. A missing `config/egress.yaml` fails `sandboxcheck` loudly
    (with a note that the proxy would deny all) rather than silently
@@ -60,9 +60,13 @@ Config-only restrictions are a request, not a guard.
 - A sandbox slip (host networking, privilege, socket mount, missing proxy
   route) breaks `go test ./sandbox/` at the moment the file is edited —
   before any container boots.
-- DNS itself still resolves on the internal network (embedded container
-  DNS); only traffic egress is proxied. A future hardening step can pin
-  the sandbox DNS to a resolver that only answers for allowlisted names.
+- DNS itself is pinned, not just proxied: sandboxed services use static IPs
+  and `dns: 127.0.0.1`, so there is no resolver inside the sandbox at all
+  and no DNS-exfiltration path around the proxy. The proxy resolves
+  destination names on the egress side, only for ACL-matched requests. The
+  static guard fails any sandboxed service whose DNS is not pinned; the
+  runtime guard verifies a pinned client cannot resolve a name even with
+  the proxy bypassed.
 - This satisfies the network-egress gate of ADR-0001 for the sandboxed
   deployment path; the provenance, credential-handling, and live-target
   gates there remain open and unchanged. ARTEX is still not approved to

@@ -6,9 +6,15 @@
 # published port; the UI is reached with `podman-compose exec` port-forward or
 # by attaching through the proxy network deliberately during review.
 #
+# DNS pinning: sandboxed services use static IPs and `dns: 127.0.0.1`, so
+# nothing inside the sandbox can resolve names — no DNS exfiltration path
+# around the proxy. The proxy resolves destination names itself, on the
+# egress network, and only for ACL-matched requests.
+#
 # The static guard tests in sandbox/ parse this file on every `go test ./...`
-# and fail on host networking, privilege, runtime-socket mounts, or a missing
-# proxy route — a sandbox slip is caught in CI, not on a live network.
+# and fail on host networking, privilege, runtime-socket mounts, a missing
+# proxy route, or unpinned DNS — a sandbox slip is caught in CI, not on a
+# live network.
 
 services:
   egress-proxy:
@@ -18,8 +24,9 @@ services:
     volumes:
       - ./sandbox/squid.conf:/etc/squid/squid.conf:ro
     networks:
-      - artex-sandbox
-      - egress
+      artex-sandbox:
+        ipv4_address: 10.89.10.2
+      egress:
     restart: "no"
 
   postgres:
@@ -33,8 +40,11 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    dns:
+      - 127.0.0.1 # no resolver: postgres has no name to resolve
     networks:
-      - artex-sandbox
+      artex-sandbox:
+        ipv4_address: 10.89.10.3
     labels:
       sandbox.egress: none # postgres never makes outbound HTTP calls
     restart: "no"
@@ -47,24 +57,31 @@ services:
       egress-proxy:
         condition: service_started
     environment:
-      ARTEX_PG_DSN: postgres://${POSTGRES_USER:-artex}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-artex}?sslmode=disable
+      # Static IPs, not service names: the sandbox has no working DNS.
+      ARTEX_PG_DSN: postgres://${POSTGRES_USER:-artex}:${POSTGRES_PASSWORD}@10.89.10.3:5432/${POSTGRES_DB:-artex}?sslmode=disable
       ARTEX_LLM_PROVIDER: ${ARTEX_LLM_PROVIDER:-}
       ARTEX_LLM_MODEL: ${ARTEX_LLM_MODEL:-}
       ARTEX_LLM_BASE_URL: ${ARTEX_LLM_BASE_URL:-}
-      HTTP_PROXY: http://egress-proxy:3128
-      HTTPS_PROXY: http://egress-proxy:3128
-      http_proxy: http://egress-proxy:3128
-      https_proxy: http://egress-proxy:3128
+      HTTP_PROXY: http://10.89.10.2:3128
+      HTTPS_PROXY: http://10.89.10.2:3128
+      http_proxy: http://10.89.10.2:3128
+      https_proxy: http://10.89.10.2:3128
       NO_PROXY: ""
       no_proxy: ""
+    dns:
+      - 127.0.0.1 # no resolver: the proxy does all name resolution
     volumes:
       - ./data:/app/data
       - ./skills:/app/skills
     networks:
-      - artex-sandbox
+      artex-sandbox:
+        ipv4_address: 10.89.10.4
     restart: "no"
 
 networks:
   artex-sandbox:
     internal: true
+    ipam:
+      config:
+        - subnet: 10.89.10.0/24
   egress:

@@ -39,6 +39,9 @@ allow:
   with `$`.
 - An IP literal is reachable only from a rule that names it exactly, e.g.
   `^203\.0\.113\.7$`.
+- The proxy resolves destination names itself on the egress side; the
+  sandbox has no resolver (`dns: 127.0.0.1` on every sandboxed service,
+  in-sandbox references by static IP).
 - An empty `allow:` list denies everything (fail closed).
 
 One bad rule fails the whole load — a typo can never silently widen or
@@ -82,17 +85,17 @@ ARTEX_RUNTIME_GUARD=1 go test -tags guard ./sandbox/ -run TestRuntimeEgress -v
 ```
 
 This creates a throwaway internal network, runs Squid with the rendered
-ACL, and plays the untrusted agent from a client container. It fails the
-run if a direct connection reaches the internet, if a non-allowlisted host
-is served through the proxy, or if the client can reach the proxy itself.
-Verified 2026-11-29 on the Windows/Podman host: all probes held; the run
+ACL, and plays the untrusted agent from a client container with **pinned
+loopback DNS** — the same posture as the compose file. It fails the run if
+a direct connection reaches the internet, if the client can resolve a name
+even with the proxy bypassed (the DNS-exfil check), if a non-allowlisted
+host is served through the proxy, or if the client can reach the proxy
+itself.
+Verified 2026-11-30 on the Windows/Podman host: all probes held; the run
 cleans up its networks and containers even on failure.
 
 ## Known limits
 
-- DNS resolution still happens on the internal network; only traffic egress
-  is proxied. Pinning sandbox DNS to an allowlist-only resolver is a future
-  hardening step (recorded in ADR-0002).
 - The sandbox constrains the network, not the provenance of the image or
   the handling of credentials; those gates remain open in
   [ADR-0001](adr/0001-artex-homelab-safety-boundary.md).
