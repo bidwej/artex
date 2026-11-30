@@ -129,10 +129,9 @@ be reviewed and scanned again before use.
 - Dependabot alerts and automated security fixes are enabled. The checked-in
   `.github/dependabot.yml` covers Go, root Docker, frontend npm, and the nested
   API-recon npm manifest. Because this repository is a fork, GitHub does not
-  automatically activate version-update jobs from the file; the fork's
-  `Dependabot version updates` setting must also be enabled in repository
-  settings. The config file alone does not prove recurring update PRs are
-  active.
+  automatically activate version-update jobs from the file. The fork's
+  `Dependabot version updates` setting is now enabled in repository settings,
+  so its configured weekly update PRs are active.
 - Betterleaks is checked in through the generated Forgejo history-scan
   workflow. Current-directory, staged-content, and full-history scans passed
   through the eai-core `eai secret-scan` wrapper. ARTEX does not vendor eai-core
