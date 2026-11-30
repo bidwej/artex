@@ -22,23 +22,23 @@ edits the host firewall, so read this before enabling it.
 ## Modes (`EGRESS_MODE` in `.env`)
 | Mode | Effect |
 |---|---|
-| `monitor` (default) | **observe only** — logs what would be blocked, blocks nothing |
-| `enforce` | the allowlist actually blocks |
+| `enforce` (default) | the allowlist actually blocks |
+| `monitor` | **observe only** — logs what would be blocked, blocks nothing |
 | `off` | no firewall rules; DNS redirect only |
 
-**The allowlist only restricts egress in `enforce`.** The default `monitor` is a
-dry run for calibration — it protects nothing. Set `EGRESS_MODE=enforce` (and
-bring the service up again) for the guard to have any effect. In `enforce`,
-setup is **fail-closed**: a blanket deny is installed before the allowlist is
-built, so if setup fails the ARTEX container loses outbound connectivity (except
-DNS) until the guard restarts cleanly.
+**The allowlist only restricts egress in `enforce`, which is the default.** Use
+`monitor` only as a deliberate dry run while calibrating a new engagement's
+lists — it protects nothing. In `enforce`, setup is **fail-closed**: a blanket
+deny is installed before the allowlist is built, so if setup fails the ARTEX
+container loses outbound connectivity (except DNS) until the guard restarts
+cleanly.
 
 ## Operation
 - New engagement: edit `lists/scope-domains.txt` and `lists/scope-cidrs.txt`, then
   `docker compose -f docker-compose.yml -f docker-compose.egress.yml restart egress-guard`.
 - Calibrate: `sudo egress-guard/report.sh` (or pass `"48 hours ago"`). Lists flagged
   connections and resolved names outside the allowlist.
-- Turn blocking on: set `EGRESS_MODE=enforce` in `.env` and bring the service up again.
+- Blocking is on by default (`enforce`); set `EGRESS_MODE=monitor` in `.env` for a calibration dry run, or `off` to keep only the DNS redirect.
 - Stopping the service removes the rules. If dnsmasq dies on its own, the rules stay
   (fail-closed).
 
@@ -48,12 +48,13 @@ DNS) until the guard restarts cleanly.
   container has no IPv6 address and the gap is latent. If you do enable IPv6, set
   `ARTEX_SUBNET6` so `enforce` installs an `ip6tables` deny for it; the guard logs
   a warning when IPv6 is left unfiltered.
-- **Traffic to the host/gateway bypasses the filter.** Container→gateway traffic
-  goes through the host `INPUT` chain, not `DOCKER-USER` (`FORWARD`), so a proxy
-  bound on the gateway IP is reachable. Don't run a forward proxy on the gateway,
-  or set `EGRESS_FILTER_GATEWAY=1` to have `enforce` add an `INPUT` rule that drops
-  everything from the subnet to the gateway except DNS (off by default — it edits
-  the host `INPUT` chain).
+- **Traffic to the host/gateway.** Container→gateway traffic goes through the
+  host `INPUT` chain, not `DOCKER-USER` (`FORWARD`), so a proxy bound on the
+  gateway IP would otherwise be reachable. `enforce` closes this by default:
+  `EGRESS_FILTER_GATEWAY=1` (the default) adds an `INPUT` rule that drops
+  everything from the subnet to the gateway except DNS. Set
+  `EGRESS_FILTER_GATEWAY=0` only if you accept the bypass (it edits the host
+  `INPUT` chain).
 - Exfiltration through an allowed destination (a GitHub gist, OAST servers, an
   in-scope host the attacker controls).
 - Data hidden in DNS queries (slow; visible in `logs/dnsmasq.log`).
