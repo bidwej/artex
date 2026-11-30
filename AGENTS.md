@@ -12,10 +12,12 @@ workflows, configuration, or documentation.
   [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX), whose tree ships in-tree
   enforcement (the `guard`/`intercept` tool-call gate and target gate,
   `traffic` capture, `egress-guard`); treat those controls as unreviewed for
-  this fork's purposes — their strict modes default off (target gate per
-  session, egress-guard monitor mode) and the re-based tree has not passed an
-  independent review. ADR-0001's gates remain the authority on what is
-  required before any live use.
+  this fork's purposes — the re-based tree has not passed an independent
+  review. This fork's hardening already flipped the strict defaults (target
+  gate on for operator-created runs, closed judge on for unmatched gated
+  calls, built-in deny rules self-restore on boot, egress-guard enforces by
+  default); none of that waives ADR-0001's gates, which remain the authority
+  on what is required before any live use.
 - Do not read, locate, or depend on the homelab infra checkout or Ansible Vault.
   Never mount the Docker socket, host secrets, or the infra tree into ARTEX.
 - Keep testing local or on disposable synthetic targets. Any future live-target

@@ -23,14 +23,16 @@ current state; "implemented" never means "reviewed".
 1. **Target scope:** require an explicit exact target set for every run; reject
    destinations outside it at the tool execution boundary. Prompts and UI
    warnings are not enforcement. *(Partially implemented: the target gate
-   approves per-call targets with dial-time re-checks, but it is off by
-   default and has no named target-set artifact. See ADR-0003.)*
+   approves per-call targets with dial-time re-checks and now defaults on for
+   operator-created runs (explicit `target_gate: false` opts out); there is no
+   named target-set artifact. See ADR-0003.)*
 2. **Network isolation:** deny egress by default outside the authorized target
    set, including for shell, MCP, browser, custom tools, redirects, DNS changes,
    and child processes. Enforce this outside ARTEX's own process. *(Partially
-   implemented: `egress-guard` exists but defaults to monitor mode, is
-   IPv4-only, and its compose files use mutable image tags. The dropped Squid
-   sandbox was fail-closed from boot; see ADR-0002's addendum.)*
+   implemented: `egress-guard` now defaults to enforce (fail-closed setup,
+   gateway INPUT filter on) and remains IPv4-only with mutable compose image
+   tags. The dropped Squid sandbox also pinned enforcement images by digest;
+   see ADR-0002's addendum.)*
 3. **Credential isolation:** run as non-root with no host or Docker socket
    mounts. Prevent agent tools and child processes from reading database,
    provider, or operator credentials. Do not provide homelab secrets to ARTEX.

@@ -168,9 +168,11 @@ capture, and a DNS-driven egress allowlist (`egress-guard/`).
 Residual gaps the successor must close before it counts as fully replacing
 this sandbox (tracked as hardening work, not yet done):
 
-1. `egress-guard` defaults to **monitor** mode; the sandbox was fail-closed
-   from boot. Enforce mode, the IPv6 gap, and the gateway-bypass caveat need
-   addressing.
+1. ~~`egress-guard` defaults to **monitor** mode~~ — closed by this fork's
+   `hardening/egress-guard-enforce`: enforce is the default (compose overlay
+   and entrypoint agree), setup is fail-closed, and the gateway bypass is
+   closed by a default-on host INPUT filter. The IPv6 gap remains documented
+   (IPv4-only network; `ARTEX_SUBNET6` required if IPv6 is enabled).
 2. The sandbox pinned every enforcement-point image by digest and rejected
    unpinned ones in `go test`; the base's compose files use mutable tags.
 3. The sandbox's per-service `mem_limit`/`pids_limit` guard has no direct
