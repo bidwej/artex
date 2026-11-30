@@ -37,6 +37,11 @@ const fs = require('fs');
 const path = require('path');
 
 let puppeteer;
+const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 12)) {
+  console.error('[!] Node.js 22.12 or newer is required for this runtime.');
+  process.exit(1);
+}
 try { puppeteer = require('puppeteer-core'); }
 catch (e) { console.error("[!] run `npm install` in the scripts/ dir first (needs puppeteer-core)"); process.exit(1); }
 
@@ -97,7 +102,7 @@ function neutralize(txt, n) {
   const launchArgs = ['--no-sandbox', '--disable-dev-shm-usage', '--ignore-certificate-errors'];
   if (cfg.proxy) launchArgs.push(`--proxy-server=${cfg.proxy}`);
   const browser = await puppeteer.launch({
-    executablePath: cfg.chromium, headless: cfg.headless ? 'new' : false,
+    executablePath: cfg.chromium, headless: cfg.headless,
     args: launchArgs
   });
   const page = await browser.newPage();
