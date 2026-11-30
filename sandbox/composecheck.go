@@ -19,8 +19,10 @@ type composeService struct {
 	NetworkMode string            `yaml:"network_mode"`
 	Privileged  bool              `yaml:"privileged"`
 	Pid         string            `yaml:"pid"`
+	CapAdd      []string          `yaml:"cap_add"`
 	Volumes     []any             `yaml:"volumes"`
 	Networks    any               `yaml:"networks"` // list or map form
+	Ports       []any             `yaml:"ports"`
 	Environment map[string]string `yaml:"environment"`
 	// DNS is the container resolver list. Sandboxed services must pin it to
 	// loopback: with no working resolver there is no DNS-exfiltration path
@@ -80,6 +82,15 @@ func networkNames(v any) []string {
 	return out
 }
 
+// escapeCaps are capabilities that let an untrusted process rewrite the
+// network namespace it was sandboxed into (routes, raw packets) or load
+// kernel state — any one of them voids the egress boundary.
+var escapeCaps = map[string]bool{
+	"NET_ADMIN": true,
+	"NET_RAW":   true,
+	"SYS_ADMIN": true,
+}
+
 // CheckCompose statically guards one compose file against sandbox escapes.
 // These checks exist so a sandbox slip is caught at test time even when no
 // container is running — the failure lands in CI, not on a live network.
@@ -100,6 +111,11 @@ func CheckCompose(path string) []string {
 		}
 		if svc.Privileged {
 			out = append(out, where+": privileged containers can rewrite network rules")
+		}
+		for _, cap := range svc.CapAdd {
+			if escapeCaps[strings.ToUpper(cap)] {
+				out = append(out, where+": cap_add "+cap+" can rewrite the sandboxed network namespace")
+			}
 		}
 		for _, v := range svc.Volumes {
 			s, ok := v.(string)
@@ -147,7 +163,15 @@ func CheckSandboxCompose(path string, proxyService string) []string {
 	for name, svc := range cf.Services {
 		where := fmt.Sprintf("%s: service %q", path, name)
 		if name == proxyService {
+			// even the proxy: publishing 3128 to the host turns the allowlist
+			// relay into a LAN-reachable open proxy for the allowlisted set
+			if len(svc.Ports) > 0 {
+				out = append(out, where+": publishing a port exposes the proxy/agent to the host network; use exec/port-forward during review")
+			}
 			continue // the proxy is the one service meant to have an egress route
+		}
+		if len(svc.Ports) > 0 {
+			out = append(out, where+": publishing a port exposes the untrusted agent to the host network; the sandbox has no published ports")
 		}
 		onInternal := false
 		for _, netName := range networkNames(svc.Networks) {
@@ -173,11 +197,19 @@ func CheckSandboxCompose(path string, proxyService string) []string {
 		if svc.Labels["sandbox.egress"] == "none" {
 			continue
 		}
-		proxy, ok := svc.Environment["HTTP_PROXY"]
-		if !ok || !proxyTargets(proxy, proxyAddrs) {
-			out = append(out, where+": HTTP_PROXY must route through the "+proxyService+" service or its static address")
+		for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+			proxy, ok := svc.Environment[key]
+			if !ok {
+				if key == "HTTP_PROXY" {
+					out = append(out, where+": HTTP_PROXY must route through the "+proxyService+" service or its static address")
+				}
+				continue
+			}
+			if proxy != "" && !proxyTargets(proxy, proxyAddrs) {
+				out = append(out, where+": "+key+" must route through the "+proxyService+" service or its static address")
+			}
 		}
-		if svc.Environment["NO_PROXY"] != "" {
+		if svc.Environment["NO_PROXY"] != "" || svc.Environment["no_proxy"] != "" {
 			out = append(out, where+": NO_PROXY must be empty inside the sandbox")
 		}
 	}

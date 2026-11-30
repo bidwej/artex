@@ -9,6 +9,7 @@ package sandbox
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"regexp"
 	"strings"
@@ -28,6 +29,13 @@ type Rule struct {
 type Config struct {
 	Version int    `yaml:"version"`
 	Allow   []Rule `yaml:"allow"`
+	// Bind is the address the egress proxy listens on — the proxy's address
+	// on the internal sandbox network. It must not be empty and must not be
+	// 0.0.0.0: a proxy reachable on its egress-side interface is an open relay
+	// for anything that network carries. SquidConf fails closed to loopback
+	// when Bind is unset, so a missing bind breaks loudly at runtime instead
+	// of opening the relay.
+	Bind string `yaml:"bind"`
 }
 
 var (
@@ -101,6 +109,19 @@ func Load(path string) (*Config, error) {
 	if cfg.Version != 1 {
 		return nil, fmt.Errorf("egress load %s: unsupported version %d (want 1)", path, cfg.Version)
 	}
+	bind := strings.TrimSpace(cfg.Bind)
+	if bind == "" {
+		return nil, fmt.Errorf("egress load %s: bind is required (the proxy's address on the internal sandbox network)", path)
+	}
+	ip := bind
+	if h, _, err := net.SplitHostPort(bind); err == nil {
+		ip = h
+	}
+	parsed := net.ParseIP(strings.Trim(ip, "[]"))
+	if parsed == nil || parsed.IsUnspecified() {
+		return nil, fmt.Errorf("egress load %s: bind %q must be a specific IP; wildcard/unspecified addresses would open the proxy as a relay on every interface", path, cfg.Bind)
+	}
+	cfg.Bind = bind
 	if len(cfg.Allow) > 100 {
 		return nil, fmt.Errorf("egress load %s: too many rules (%d, max 100)", path, len(cfg.Allow))
 	}

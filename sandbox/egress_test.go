@@ -18,6 +18,7 @@ func writeEgress(t *testing.T, body string) string {
 
 const goodEgress = `
 version: 1
+bind: 10.89.10.2
 allow:
   - name: example
     pattern: '(^|\.)example\.com$'
@@ -36,7 +37,7 @@ func TestLoadAndMatchAllowedHost(t *testing.T) {
 }
 
 func TestDenyByDefault(t *testing.T) {
-	cfg, err := Load(writeEgress(t, "version: 1\nallow: []\n"))
+	cfg, err := Load(writeEgress(t, "version: 1\nbind: 10.89.10.2\nallow: []\n"))
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -70,6 +71,9 @@ func TestLoadRejectsWeakRules(t *testing.T) {
 		"wrong-version":   "version: 2\nallow: []\n",
 		"duplicate-names": "version: 1\nallow:\n  - name: a\n    pattern: '^a\\.com$'\n  - name: a\n    pattern: '^b\\.com$'\n",
 		"empty-pattern":   "version: 1\nallow:\n  - name: bad\n    pattern: ''\n",
+		"missing-bind":    "version: 1\nallow: []\n",
+		"wildcard-bind":   "version: 1\nbind: 0.0.0.0\nallow: []\n",
+		"hostname-bind":   "version: 1\nbind: proxy.local\nallow: []\n",
 	}
 	for label, body := range cases {
 		if _, err := Load(writeEgress(t, body)); err == nil {
@@ -79,7 +83,7 @@ func TestLoadRejectsWeakRules(t *testing.T) {
 }
 
 func TestIPLiteralOnlyByExactRule(t *testing.T) {
-	body := "version: 1\nallow:\n  - name: pinned\n    pattern: '^203\\.0\\.113\\.7$'\n"
+	body := "version: 1\nbind: 10.89.10.2\nallow:\n  - name: pinned\n    pattern: '^203\\.0\\.113\\.7$'\n"
 	cfg, err := Load(writeEgress(t, body))
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -99,6 +103,9 @@ func TestSquidConfDenyAllAndIncludeRules(t *testing.T) {
 	}
 	conf := cfg.SquidConf()
 	for _, want := range []string{
+		"http_port 10.89.10.2:3128",
+		"acl Safe_ports port 80 443",
+		"http_access deny !Safe_ports",
 		"acl egress_allow dstdom_regex -i ^((\\.)?example\\.com)$ # example exact",
 		"acl egress_allow dstdom_regex -i \\.((\\.)?example\\.com)$ # example subdomain",
 		"http_access allow egress_allow",

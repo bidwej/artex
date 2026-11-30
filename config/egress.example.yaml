@@ -4,6 +4,11 @@ version: 1
 # a rule here matches its hostname at a domain boundary. An empty list denies
 # everything (fail closed).
 #
+# bind is the address the egress proxy listens on — its address on the
+# internal sandbox network (see docker-compose.sandbox.yml). It must be a
+# specific IP: a wildcard listener is an open relay on the egress side.
+bind: 10.89.10.2
+#
 # Semantics: each pattern is a suffix regex applied to a bare lowercase
 # hostname — never a URL. A leading ^ is ignored; the pattern must end with $.
 # "example.com$" allows example.com and api.example.com; it denies

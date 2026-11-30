@@ -18,7 +18,10 @@
 
 services:
   egress-proxy:
-    image: ubuntu/squid:5.2-22.04_beta
+    # Pinned by digest (2026-11-30): a mutable tag here would let a re-push
+    # change the enforcement point of the whole sandbox. Provenance review of
+    # the base image remains an open ADR-0001 gate.
+    image: ubuntu/squid@sha256:723891b5bc74fe86d271589927c36c6b205fafca48b2bbe4932e3110c7d6bcc7
     container_name: artex-egress-proxy
     command: ["-f", "/etc/squid/squid.conf", "-N"]
     volumes:
@@ -30,7 +33,7 @@ services:
     restart: "no"
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres@sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30 # postgres:16-alpine, pinned 2026-11-30
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-artex}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the environment}

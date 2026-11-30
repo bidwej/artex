@@ -143,6 +143,27 @@ services:
 networks:
   sandbox: {internal: true}
 `,
+		"published-port": `
+services:
+  egress-proxy: {image: squid, networks: [sandbox, egress]}
+  artex: {image: artex, networks: [sandbox], ports: ["8080:8080"], dns: [127.0.0.1], environment: {HTTP_PROXY: "http://egress-proxy:3128"}}
+networks:
+  sandbox: {internal: true}
+`,
+		"rogue-all-proxy": `
+services:
+  egress-proxy: {image: squid, networks: [sandbox, egress]}
+  artex: {image: artex, networks: [sandbox], dns: [127.0.0.1], environment: {HTTP_PROXY: "http://egress-proxy:3128", ALL_PROXY: "http://evil.example:1234"}}
+networks:
+  sandbox: {internal: true}
+`,
+		"proxy-published-port": `
+services:
+  egress-proxy: {image: squid, networks: [sandbox, egress], ports: ["3128:3128"]}
+  artex: {image: artex, networks: [sandbox], dns: [127.0.0.1], environment: {HTTP_PROXY: "http://egress-proxy:3128"}}
+networks:
+  sandbox: {internal: true}
+`,
 		"host-network": `
 services:
   artex: {image: artex, network_mode: host}
@@ -155,11 +176,15 @@ services:
 services:
   artex: {image: artex, volumes: ["/var/run/docker.sock:/var/run/docker.sock"]}
 `,
+		"cap-add-net-admin": `
+services:
+  artex: {image: artex, cap_add: [NET_ADMIN]}
+`,
 	}
 	for label, body := range cases {
 		path := writeCompose(t, body)
 		findings := CheckCompose(path)
-		if label == "host-network" || label == "privileged" || label == "docker-sock" {
+		if label == "host-network" || label == "privileged" || label == "docker-sock" || label == "cap-add-net-admin" {
 			if len(findings) == 0 {
 				t.Errorf("%s: escape not flagged", label)
 			}

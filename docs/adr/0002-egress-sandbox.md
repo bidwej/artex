@@ -71,3 +71,34 @@ Config-only restrictions are a request, not a guard.
   deployment path; the provenance, credential-handling, and live-target
   gates there remain open and unchanged. ARTEX is still not approved to
   scan the bidwej homelab.
+
+## Amendment 2026-11-30: second audit hardening
+
+A follow-up audit found and closed four residual holes; all are in the
+same fail-in-`go test` style and were re-verified live the same day:
+
+1. **Proxy listener scope.** Squid bound `0.0.0.0:3128`, so its
+   egress-side interface was a relay for anything that network carries.
+   `config/egress.yaml` now carries a required `bind` (a specific IP —
+   wildcards and hostnames are rejected at load), and `SquidConf` renders
+   `http_port <bind>:3128`. Fail closed: an unset bind binds loopback, so
+   a misconfiguration breaks loudly instead of opening a relay.
+2. **Destination port scope.** The ACLs restricted `CONNECT` to 443 but
+   plain proxied GETs could target any port of an allowlisted host. A
+   `Safe_ports` ACL (80, 443) now denies everything else.
+3. **New static guard checks.** `CheckCompose` rejects `cap_add` of
+   `NET_ADMIN`/`NET_RAW`/`SYS_ADMIN` (any one can rewrite the sandboxed
+   namespace); `CheckSandboxCompose` rejects any published `ports:` —
+   publishing the proxy would turn it into a host-reachable open proxy
+   for the allowlisted set, publishing the agent exposes the untrusted
+   process — and now validates `ALL_PROXY`/`all_proxy` (and the lowercase
+   proxy vars) alongside `HTTP_PROXY`.
+4. **Image immutability.** The Squid and Postgres images were mutable
+   tags (Squid's even a `_beta`). Both are now pinned by digest in
+   `docker-compose.sandbox.yml`; a re-push of the tag can no longer swap
+   the enforcement point. Base-image provenance review remains an open
+   ADR-0001 gate.
+
+Live runtime guard (`ARTEX_RUNTIME_GUARD=1 go test -tags guard ./sandbox/`)
+re-run 2026-11-30 after these changes: direct egress blocked, DNS pinned,
+allowlist enforced, proxy self-reach blocked.

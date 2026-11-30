@@ -40,6 +40,7 @@ const (
 
 const guardEgressYAML = `
 version: 1
+bind: 10.90.0.2
 allow:
   - name: probe
     pattern: 'example\.com$'
