@@ -32,8 +32,8 @@ http_access deny to_localhost
 		pat = strings.TrimSuffix(pat, `$`)
 		pat = strings.TrimSuffix(pat, `\z`)
 		pat = strings.ReplaceAll(pat, `(^|\.)`, `(\.)?`)
-		fmt.Fprintf(&b, "acl egress_allow dstdomain_regex -i ^(%s)$ # %s exact\n", pat, r.Name)
-		fmt.Fprintf(&b, "acl egress_allow dstdomain_regex -i \\.(%s)$ # %s subdomain\n", pat, r.Name)
+		fmt.Fprintf(&b, "acl egress_allow dstdom_regex -i ^(%s)$ # %s exact\n", pat, r.Name)
+		fmt.Fprintf(&b, "acl egress_allow dstdom_regex -i \\.(%s)$ # %s subdomain\n", pat, r.Name)
 	}
 	b.WriteString(`acl SSL_ports port 443
 acl CONNECT method CONNECT

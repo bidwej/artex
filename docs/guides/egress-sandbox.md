@@ -72,6 +72,22 @@ file in the repo. It fails before any container boots if a change:
 from the guard by name with its reason recorded in the test; it is not a
 runtime deployment path and must never carry homelab targets or credentials.
 
+## Live runtime guard
+
+The static guards parse compose files, but the strongest check actually
+boots the boundary. With Podman available:
+
+```sh
+ARTEX_RUNTIME_GUARD=1 go test -tags guard ./sandbox/ -run TestRuntimeEgress -v
+```
+
+This creates a throwaway internal network, runs Squid with the rendered
+ACL, and plays the untrusted agent from a client container. It fails the
+run if a direct connection reaches the internet, if a non-allowlisted host
+is served through the proxy, or if the client can reach the proxy itself.
+Verified 2026-11-29 on the Windows/Podman host: all probes held; the run
+cleans up its networks and containers even on failure.
+
 ## Known limits
 
 - DNS resolution still happens on the internal network; only traffic egress

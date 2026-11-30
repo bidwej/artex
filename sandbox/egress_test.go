@@ -99,8 +99,8 @@ func TestSquidConfDenyAllAndIncludeRules(t *testing.T) {
 	}
 	conf := cfg.SquidConf()
 	for _, want := range []string{
-		"acl egress_allow dstdomain_regex -i ^((\\.)?example\\.com)$ # example exact",
-		"acl egress_allow dstdomain_regex -i \\.((\\.)?example\\.com)$ # example subdomain",
+		"acl egress_allow dstdom_regex -i ^((\\.)?example\\.com)$ # example exact",
+		"acl egress_allow dstdom_regex -i \\.((\\.)?example\\.com)$ # example subdomain",
 		"http_access allow egress_allow",
 		"http_access deny all",
 		"http_access deny to_localhost",

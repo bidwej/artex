@@ -36,6 +36,13 @@ Config-only restrictions are a request, not a guard.
    through the proxy, with an explicit `sandbox.egress: none` label as the
    only opt-out, used by PostgreSQL). `cmd/sandboxcheck` is the
    operator-facing preflight that runs the same checks before boot.
+   A live runtime guard (`TestRuntimeEgress`, build tag `guard`, opt-in via
+   `ARTEX_RUNTIME_GUARD=1`) stands the topology up in Podman — internal
+   network, rendered Squid ACL, throwaway client — and verifies end to end
+   that direct egress has no route, the proxy serves an allowlisted host,
+   denies a non-allowlisted one, and refuses proxy self-reach. Verified
+   2026-11-29 on the Windows/Podman host: direct egress blocked, allowlist
+   enforced, proxy self-reach blocked.
 4. **Fail closed everywhere.** An empty or missing allowlist denies
    everything. A missing `config/egress.yaml` fails `sandboxcheck` loudly
    (with a note that the proxy would deny all) rather than silently
