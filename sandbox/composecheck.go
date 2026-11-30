@@ -1,0 +1,137 @@
+package sandbox
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// composeFile is the minimal docker-compose shape the guard inspects.
+type composeFile struct {
+	Services map[string]composeService `yaml:"services"`
+	Networks map[string]composeNetwork `yaml:"networks"`
+}
+
+type composeService struct {
+	Image       string            `yaml:"image"`
+	NetworkMode string            `yaml:"network_mode"`
+	Privileged  bool              `yaml:"privileged"`
+	Pid         string            `yaml:"pid"`
+	Volumes     []any             `yaml:"volumes"`
+	Networks    any               `yaml:"networks"` // list or map form
+	Environment map[string]string `yaml:"environment"`
+	// Labels is the compose `labels:` map; sandbox.egress=none opts a service
+	// out of the HTTP_PROXY requirement (e.g. postgres, which never makes
+	// outbound HTTP calls). The opt-out is per-service and explicit so a
+	// missing proxy route can never be silent.
+	Labels map[string]string `yaml:"labels"`
+}
+
+type composeNetwork struct {
+	Internal bool `yaml:"internal"`
+}
+
+// networkNames accepts both compose forms: `networks: [a, b]` (list) and
+// `networks: {a: {}, b: null}` (map with per-network aliases).
+func networkNames(v any) []string {
+	switch t := v.(type) {
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, item := range t {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	case map[string]any:
+		out := make([]string, 0, len(t))
+		for name := range t {
+			out = append(out, name)
+		}
+		return out
+	}
+	return nil
+}
+
+// CheckCompose statically guards one compose file against sandbox escapes.
+// These checks exist so a sandbox slip is caught at test time even when no
+// container is running — the failure lands in CI, not on a live network.
+func CheckCompose(path string) []string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return []string{fmt.Sprintf("%s: read: %v", path, err)}
+	}
+	var cf composeFile
+	if err := yaml.Unmarshal(data, &cf); err != nil {
+		return []string{fmt.Sprintf("%s: parse: %v", path, err)}
+	}
+	var out []string
+	for name, svc := range cf.Services {
+		where := fmt.Sprintf("%s: service %q", path, name)
+		if svc.NetworkMode == "host" || svc.Pid == "host" {
+			out = append(out, where+": host network/pid namespace escapes the egress sandbox")
+		}
+		if svc.Privileged {
+			out = append(out, where+": privileged containers can rewrite network rules")
+		}
+		for _, v := range svc.Volumes {
+			s, ok := v.(string)
+			if !ok {
+				continue
+			}
+			if strings.Contains(s, "docker.sock") {
+				out = append(out, where+": mounting the container runtime socket lets the agent rejoin the host network")
+			}
+		}
+	}
+	return out
+}
+
+// CheckSandboxCompose additionally verifies the sandboxed compose topology:
+// every service except the egress proxy must sit on an internal network and
+// carry HTTP(S)_PROXY pointing at the proxy — no direct off-network route.
+func CheckSandboxCompose(path string, proxyService string) []string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return []string{fmt.Sprintf("%s: read: %v", path, err)}
+	}
+	var cf composeFile
+	if err := yaml.Unmarshal(data, &cf); err != nil {
+		return []string{fmt.Sprintf("%s: parse: %v", path, err)}
+	}
+	var out []string
+	internal := map[string]bool{}
+	for netName, n := range cf.Networks {
+		if n.Internal {
+			internal[netName] = true
+		}
+	}
+	for name, svc := range cf.Services {
+		where := fmt.Sprintf("%s: service %q", path, name)
+		if name == proxyService {
+			continue // the proxy is the one service meant to have an egress route
+		}
+		onInternal := false
+		for _, netName := range networkNames(svc.Networks) {
+			if internal[netName] {
+				onInternal = true
+			}
+		}
+		if !onInternal {
+			out = append(out, where+": not attached to an internal network; it has an unguarded route out")
+		}
+		if svc.Labels["sandbox.egress"] == "none" {
+			continue
+		}
+		proxy, ok := svc.Environment["HTTP_PROXY"]
+		if !ok || !strings.Contains(proxy, proxyService) {
+			out = append(out, where+": HTTP_PROXY must route through the "+proxyService+" service")
+		}
+		if svc.Environment["NO_PROXY"] != "" {
+			out = append(out, where+": NO_PROXY must be empty inside the sandbox")
+		}
+	}
+	return out
+}

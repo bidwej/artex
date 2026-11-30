@@ -1,0 +1,15 @@
+version: 1
+# Egress allowlist for the ARTEX sandbox (ADR-0002). This file is the ONLY
+# network authority: the agent process can reach a destination if and only if
+# a rule here matches its hostname at a domain boundary. An empty list denies
+# everything (fail closed).
+#
+# Semantics: each pattern is a suffix regex applied to a bare lowercase
+# hostname — never a URL. A leading ^ is ignored; the pattern must end with $.
+# "example.com$" allows example.com and api.example.com; it denies
+# notexample.com, evil-example.com and example.com.evil.org. The same list
+# renders into the egress proxy's ACL via `sandbox.SquidConf` — one code path,
+# no hand-edited proxy rules.
+allow:
+  # - name: example-docs
+  #   pattern: 'example\.com$'

@@ -1,0 +1,150 @@
+package sandbox
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestRepoComposeFilesStayInBounds guards every runtime compose file in the
+// repo, so an edit that opens host networking, privilege, or the runtime
+// socket fails the test run even when nobody boots a container.
+//
+// docker-compose.bench.yml is deliberately excluded: it is a standalone
+// local benchmark harness (TSec bench) that predates the egress sandbox and
+// needs the host network stack to reach disposable local targets. It must
+// never carry homelab credentials or targets; sandboxing it would silently
+// route benchmark traffic through a filtering proxy and skew results. Every
+// exclusion is named here with its reason so none can be added silently.
+var excludedCompose = map[string]string{
+	"../docker-compose.bench.yml": "local benchmark harness; not a runtime deployment path (ADR-0002)",
+}
+
+func TestRepoComposeFilesStayInBounds(t *testing.T) {
+	matches, err := filepath.Glob("../*.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, path := range matches {
+		if reason, ok := excludedCompose[filepath.ToSlash(path)]; ok {
+			t.Logf("excluded from sandbox guard: %s (%s)", path, reason)
+			continue
+		}
+		if findings := CheckCompose(path); len(findings) > 0 {
+			for _, f := range findings {
+				t.Error(f)
+			}
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatal("no compose files guarded; the sandbox check ran over nothing")
+	}
+	if findings := CheckSandboxCompose("../docker-compose.sandbox.yml", "egress-proxy"); len(findings) > 0 {
+		for _, f := range findings {
+			t.Error(f)
+		}
+	}
+}
+
+const sandboxCompose = `
+services:
+  egress-proxy:
+    image: ubuntu/squid:latest
+    networks: [sandbox]
+  artex:
+    image: artex:test
+    networks: [sandbox]
+    environment:
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      NO_PROXY: ""
+networks:
+  sandbox:
+    internal: true
+`
+
+func writeCompose(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "compose.yml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestSandboxTopologyGuard(t *testing.T) {
+	if findings := CheckSandboxCompose(writeCompose(t, sandboxCompose), "egress-proxy"); len(findings) > 0 {
+		t.Fatalf("valid sandbox compose flagged: %v", findings)
+	}
+	noEgress := strings.Replace(sandboxCompose,
+		`  artex:
+    image: artex:test
+    networks: [sandbox]
+    environment:
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      NO_PROXY: ""`,
+		`  artex:
+    image: artex:test
+    networks: [sandbox]
+    labels: {sandbox.egress: none}
+    environment: {}`, 1)
+	if findings := CheckSandboxCompose(writeCompose(t, noEgress), "egress-proxy"); len(findings) > 0 {
+		t.Fatalf("explicit sandbox.egress=none opt-out flagged: %v", findings)
+	}
+}
+
+func TestSandboxTopologyRejectsEscapes(t *testing.T) {
+	cases := map[string]string{
+		"off-internal-network": `
+services:
+  egress-proxy: {image: squid, networks: [sandbox]}
+  artex: {image: artex, networks: [front], environment: {HTTP_PROXY: "http://egress-proxy:3128"}}
+networks:
+  sandbox: {internal: true}
+  front: {}
+`,
+		"no-proxy-env": `
+services:
+  egress-proxy: {image: squid, networks: [sandbox]}
+  artex: {image: artex, networks: [sandbox], environment: {}}
+networks:
+  sandbox: {internal: true}
+`,
+		"nonempty-no-proxy": `
+services:
+  egress-proxy: {image: squid, networks: [sandbox]}
+  artex: {image: artex, networks: [sandbox], environment: {HTTP_PROXY: "http://egress-proxy:3128", NO_PROXY: "example.com"}}
+networks:
+  sandbox: {internal: true}
+`,
+		"host-network": `
+services:
+  artex: {image: artex, network_mode: host}
+`,
+		"privileged": `
+services:
+  artex: {image: artex, privileged: true}
+`,
+		"docker-sock": `
+services:
+  artex: {image: artex, volumes: ["/var/run/docker.sock:/var/run/docker.sock"]}
+`,
+	}
+	for label, body := range cases {
+		path := writeCompose(t, body)
+		findings := CheckCompose(path)
+		if label == "host-network" || label == "privileged" || label == "docker-sock" {
+			if len(findings) == 0 {
+				t.Errorf("%s: escape not flagged", label)
+			}
+			continue
+		}
+		if len(CheckSandboxCompose(path, "egress-proxy")) == 0 {
+			t.Errorf("%s: topology escape not flagged", label)
+		}
+	}
+}
