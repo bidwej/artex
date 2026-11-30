@@ -1,0 +1,7 @@
+# Test fixtures that deliberately serialize a "password" field with an obvious dummy value; not credentials.
+server/auth_test.go:generic-password:54
+traffic/traffic_store_test.go:generic-password:77
+traffic/traffic_store_test.go:generic-password:121
+db/assets_test.go:generic-password:422
+notify/mask_test.go:generic-password:151
+notify/mask_test.go:generic-password:158
