@@ -8,8 +8,8 @@ standalone `bidwej/artex` fork; it is not a deployment or runtime approval.
 - Repository: [`bidwej/artex`](https://github.com/bidwej/artex), forked from
   the public archival copy [`Hinln/ARTEX`](https://github.com/Hinln/ARTEX).
 - Reviewed ARTEX source: `972eb05`, based on archived v0.3.15 commit
-  `e6ec56999175509551a1e43a3ee3b053d0941bd9`. The current `main` also has the
-  Dependabot configuration and this review document.
+  `e6ec56999175509551a1e43a3ee3b053d0941bd9`. Current `main` also contains
+  the Dependabot configuration, dependency fixes, and this review document.
 - The original source project was withdrawn. The pinned archival commit gives
   a reproducible source reference, but does not establish maintainer identity,
   release provenance, or safe binaries.
@@ -53,6 +53,15 @@ this Go/TypeScript project.
   --ignore-scripts` updated the lockfile; a repeat `npm audit` reported **0
   vulnerabilities**. Install scripts were disabled. The npm lockfile is
   updated; package manifest ranges were not force-upgraded.
+- API recon runtime: GitHub initially reported 14 alerts (5 high, 9 moderate)
+  from `skills/api-recon/scripts/package-lock.json`. `puppeteer-core` was
+  upgraded from 23.11 to 25.19, the nested lockfile was regenerated without
+  running package scripts, and the Docker image now provisions Node 22. The
+  runtime declares and checks Node 22.12 or newer, matching Puppeteer's engine
+  requirement. The headless option was adjusted for Puppeteer 25.19.
+  `npm audit --package-lock-only` reported **0 vulnerabilities**, and
+  GitHub's Dependabot alerts API now reports **0 open alerts**. The push
+  notification still showed the pre-refresh count.
 - Secrets: the eai-core `eai secret-scan dir` wrapper reported secret-shaped
   sample values in examples and test fixtures. Example passwords were cleared
   and the fixtures now use dummy values. Six exact Betterleaks fingerprints
@@ -103,6 +112,8 @@ be reviewed and scanned again before use.
 
 - `govulncheck@v1.10.0 ./...`, with Go 1.26.11: **no vulnerabilities found**.
 - `npm audit`: **0 vulnerabilities**.
+- `npm audit --package-lock-only` in `skills/api-recon/scripts`: **0
+  vulnerabilities**.
 - `eai secret-scan dir .` from the fork's root: **clean**, with six exact
   test-fixture fingerprints allowlisted in the fork's `.betterleaksignore`.
 - `eai secret-scan history`: **clean** after nine exact historical fingerprints
@@ -112,3 +123,17 @@ be reviewed and scanned again before use.
   test now looks for a substring in its dummy fixture. These fixes have not
   been rerun through Go tests. A previous test run also reported unrelated
   Windows path-separator failures in upstream server tests.
+
+## Automation status
+
+- Dependabot alerts and automated security fixes are enabled. The checked-in
+  `.github/dependabot.yml` covers Go, root Docker, frontend npm, and the nested
+  API-recon npm manifest. Because this repository is a fork, GitHub does not
+  automatically activate version-update jobs from the file; the fork's
+  `Dependabot version updates` setting must also be enabled in repository
+  settings. The config file alone does not prove recurring update PRs are
+  active.
+- Betterleaks is checked in through the generated Forgejo history-scan
+  workflow. Current-directory, staged-content, and full-history scans passed
+  through the eai-core `eai secret-scan` wrapper. ARTEX does not vendor eai-core
+  or add it as a project dependency.
