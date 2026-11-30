@@ -1,38 +1,47 @@
 # ARTEX source security review
 
 Reviewed 2026-11-29. This is a static source and dependency review of the
-`bidwej/artex` fork, kept as a sibling checkout outside this repository; it is
-not a deployment or runtime approval.
+standalone `bidwej/artex` fork; it is not a deployment or runtime approval.
 
 ## Source and scope
 
 - Repository: [`bidwej/artex`](https://github.com/bidwej/artex), forked from
   the public archival copy [`Hinln/ARTEX`](https://github.com/Hinln/ARTEX).
-- Reviewed base: `e6ec56999175509551a1e43a3ee3b053d0941bd9` (v0.3.15). The
-  fork's `main` adds reviewed fixture-hardening, dependency-bump and
-  scan-allowlist commits on top of it.
+- Reviewed ARTEX source: `972eb05`, based on archived v0.3.15 commit
+  `e6ec56999175509551a1e43a3ee3b053d0941bd9`. The current `main` also has the
+  Dependabot configuration and this review document.
 - The original source project was withdrawn. The pinned archival commit gives
   a reproducible source reference, but does not establish maintainer identity,
   release provenance, or safe binaries.
-- No ARTEX install, update, container, or assessment command was run. Source
-  files were treated as untrusted input; unit tests of the touched packages
-  were run from the reviewed fork checkout only.
+- No ARTEX install, build, update, container, or assessment command was run.
+  Source files were treated as untrusted input. Go tests were not rerun after
+  the fixture corrections described below.
 
 The Cloud Security Alliance reported a malicious ARTEX container image that
 opened an unauthenticated root shell. The report says the malicious behavior
 was present in the image without a visible source change and warns that
-mutable image tags and unofficial namespaces obscured provenance. This incident
-does not prove that the pinned source commit contains that backdoor, and this
-static review cannot certify the source as malware-free. Do not use the
+mutable image tags and unofficial namespaces obscured provenance. According to
+the CSA report, a hidden login routine in the trojanized binary checked whether
+the submitted CAPTCHA value began with a secret marker. It passed the remaining
+text to `sh -c` as root before normal credential checks. The fork that
+distributed it changed its Compose image reference to `tomicdd/artex`; the
+archived source's Compose file instead references `autumn27/artex`. A static
+search of the reviewed source found no `verifyCaptcha` routine or
+CAPTCHA-backed login handler. This supports the reported source/image mismatch,
+but cannot prove the binary was clean or certify any image. Do not use the
 `tomicdd/artex` or `congdonglinux/artex` images, or any unverified image.
 [CSA incident report](https://labs.cloudsecurityalliance.org/research/csa-research-note-trojanized-offensive-ai-tooling-20261106-c/)
 
 ## Dependency findings and fixes
 
 Local audits (govulncheck, npm audit, Betterleaks) drove the findings below.
-Native GitHub Dependabot (`.github/dependabot.yml`) is enabled on this fork for
-weekly gomod, npm and Docker dependency PRs; it is separate from GitHub
-Actions, and no Actions workflow was added.
+GitHub Dependabot alerts and automated security fixes are enabled on the fork,
+and `.github/dependabot.yml` is on `main` for weekly Go, npm and Docker update
+PRs. GitHub requires an additional version-updates setting for forks; that
+setting has not been verified. The existing GitHub release workflow was not
+changed. eai-core supplies the pinned Betterleaks wrapper and generated
+Forgejo scanner workflow; it is not added as a private Python dependency of
+this Go/TypeScript project.
 
 - Go: `govulncheck@v1.10.0` initially reported reachable module and Go
   standard-library vulnerabilities. The fork checkout now upgrades
@@ -94,8 +103,12 @@ be reviewed and scanned again before use.
 
 - `govulncheck@v1.10.0 ./...`, with Go 1.26.11: **no vulnerabilities found**.
 - `npm audit`: **0 vulnerabilities**.
-- `eai secret-scan dir` from the fork's root: **clean**, with six exact
+- `eai secret-scan dir .` from the fork's root: **clean**, with six exact
   test-fixture fingerprints allowlisted in the fork's `.betterleaksignore`.
-- `go test ./notify/ ./db/ ./traffic/` and the touched `server` auth test pass
-  on the fork's `main`. The rest of the `server` suite has pre-existing
-  Windows path-separator failures in files this review did not touch.
+- `eai secret-scan history`: **clean** after nine exact historical fingerprints
+  for local benchmark, documentation, and test examples were allowlisted.
+- A prior review found two assertions stale after replacing credential-like
+  fixtures. The mask fixture now echoes its stored dummy token, and the search
+  test now looks for a substring in its dummy fixture. These fixes have not
+  been rerun through Go tests. A previous test run also reported unrelated
+  Windows path-separator failures in upstream server tests.
