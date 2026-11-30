@@ -7,10 +7,10 @@ standalone `bidwej/artex` fork; it is not a deployment or runtime approval.
 
 - Repository: [`bidwej/artex`](https://github.com/bidwej/artex), forked from
   the public archival copy [`Hinln/ARTEX`](https://github.com/Hinln/ARTEX).
-- Reviewed upstream-derived ARTEX source: `972eb05`, based on archived v0.3.15 commit
-  `e6ec56999175509551a1e43a3ee3b053d0941bd9`. Current `main` also contains
-  dependency fixes and review documents. The current review also considers the
-  uncommitted working-tree hardening changes; it does not certify a release.
+- Reviewed upstream-derived ARTEX source baseline: `972eb05`, based on
+  archived v0.3.15 commit `e6ec56999175509551a1e43a3ee3b053d0941bd9`. The
+  reviewed fork hardening is committed at `1290199`; this review does not
+  certify a release.
 - The original source project was withdrawn. The pinned archival commit gives
   a reproducible source reference, but does not establish maintainer identity,
   release provenance, or safe binaries.
