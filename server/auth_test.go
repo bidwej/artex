@@ -51,7 +51,7 @@ func TestAuthInitFailsClosedWhenDataSourceUnavailable(t *testing.T) {
 
 	s := &Server{m: m}
 	w := httptest.NewRecorder()
-	body := strings.NewReader(`{"password":"correct horse battery"}`)
+	body := strings.NewReader(`{"password":"dummy"}`)
 	s.authInit(w, httptest.NewRequest("POST", "/api/auth/init", body))
 
 	if w.Code != 503 {

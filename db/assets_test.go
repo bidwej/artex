@@ -419,7 +419,7 @@ func TestUpsertOtherServiceAuthAppend(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
 
-	auth1 := []map[string]any{{"username": "admin", "password": "secret"}}
+	auth1 := []map[string]any{{"username": "fixture-user", "password": "dummy"}}
 	id1, err := av2.UpsertOtherService(UpsertOtherServiceReq{
 		IP:          "10.5.5.5",
 		Port:        3306,

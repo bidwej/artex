@@ -74,8 +74,8 @@ func TestRecordKeepsBodiesInIndex(t *testing.T) {
 	tr, dir := openTraffic(t)
 
 	tr.record(newFlow("api.example.com", "POST", "/v1/login",
-		[]byte(`{"user":"admin","password":"P@ssw0rd"}`),
-		[]byte(`{"token":"abc123","note":"内网测试账号"}`)))
+		[]byte(`{"user":"fixture-user","password":"dummy"}`),
+		[]byte(`{"token":"dummy","note":"内网测试账号"}`)))
 
 	// The URL-mirroring tree is gone: no host directory, no nested path segments.
 	if _, err := os.Stat(filepath.Join(dir, "api.example.com")); !os.IsNotExist(err) {
@@ -96,12 +96,12 @@ func TestRecordKeepsBodiesInIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"POST /v1/login HTTP/1.1", "Host: api.example.com", `"password":"P@ssw0rd"`} {
+	for _, want := range []string{"POST /v1/login HTTP/1.1", "Host: api.example.com", `"password":"dummy"`} {
 		if !strings.Contains(req, want) {
 			t.Fatalf("请求原文缺少 %q，实际：\n%s", want, req)
 		}
 	}
-	for _, want := range []string{"HTTP 200", `"token":"abc123"`, "内网测试账号"} {
+	for _, want := range []string{"HTTP 200", `"token":"dummy"`, "内网测试账号"} {
 		if !strings.Contains(resp, want) {
 			t.Fatalf("响应原文缺少 %q，实际：\n%s", want, resp)
 		}
@@ -118,8 +118,8 @@ func TestFullTextSearchMatchesBodies(t *testing.T) {
 	}
 	const host = "api.example.com"
 	tr.record(newFlow(host, "POST", "/v1/login",
-		[]byte(`{"user":"admin","password":"P@ssw0rd"}`),
-		[]byte(`{"token":"abc123","note":"内网测试账号"}`)))
+		[]byte(`{"user":"fixture-user","password":"dummy"}`),
+		[]byte(`{"token":"dummy","note":"内网测试账号"}`)))
 	tr.record(newFlow(host, "GET", "/v1/health", nil, []byte(`{"status":"ok"}`)))
 
 	hits := func(term string) int {
@@ -134,8 +134,8 @@ func TestFullTextSearchMatchesBodies(t *testing.T) {
 		t.Fatalf("搜 password 命中 %d 条，应为 1", n)
 	}
 	// Substring inside a token — the default unicode61 tokenizer cannot do this.
-	if n := hits("ssw0r"); n != 1 {
-		t.Fatalf("搜子串 ssw0r 命中 %d 条，应为 1", n)
+	if n := hits("umm"); n != 1 {
+		t.Fatalf("搜子串 umm 命中 %d 条，应为 1", n)
 	}
 	if n := hits("内网测试"); n != 1 {
 		t.Fatalf("搜中文命中 %d 条，应为 1", n)

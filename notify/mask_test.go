@@ -141,21 +141,21 @@ func TestPrepareConfigUpdateBlocksDestinationSwap(t *testing.T) {
 		{
 			name:        "Telegram 改 base_url 想把 Bot Token 发到自己的端点",
 			kind:        KindTelegram,
-			stored:      map[string]any{"bot_token": "123456:REAL", "chat_id": "1", "base_url": "https://api.telegram.org"},
+			stored:      map[string]any{"bot_token": "fixture-token", "chat_id": "1", "base_url": "https://api.telegram.org"},
 			incoming:    map[string]any{"base_url": "https://attacker.tld"},
 			wantMissing: "bot_token",
 		},
 		{
 			name:        "邮件改 SMTP 主机想交出密码",
 			kind:        KindEmail,
-			stored:      map[string]any{"host": "smtp.corp.com", "port": 587, "password": "REALPW", "from": "a@b.c", "to": []any{"d@e.f"}},
+			stored:      map[string]any{"host": "smtp.corp.com", "port": 587, "password": "dummy", "from": "a@b.c", "to": []any{"d@e.f"}},
 			incoming:    map[string]any{"host": "smtp.attacker.tld"},
 			wantMissing: "password",
 		},
 		{
 			name:        "邮件关掉 TLS 也必须重新表态密码",
 			kind:        KindEmail,
-			stored:      map[string]any{"host": "smtp.corp.com", "port": 587, "tls": false, "password": "REALPW", "from": "a@b.c", "to": []any{"d@e.f"}},
+			stored:      map[string]any{"host": "smtp.corp.com", "port": 587, "tls": false, "password": "dummy", "from": "a@b.c", "to": []any{"d@e.f"}},
 			incoming:    map[string]any{"tls": true},
 			wantMissing: "password",
 		},
@@ -163,8 +163,8 @@ func TestPrepareConfigUpdateBlocksDestinationSwap(t *testing.T) {
 			// 掩码值 = 「沿用旧凭据」，在地址变更的语境下同样必须拒绝。
 			name:        "回传掩码凭据 + 新地址",
 			kind:        KindTelegram,
-			stored:      map[string]any{"bot_token": "123456:REAL", "chat_id": "1", "base_url": "https://api.telegram.org"},
-			incoming:    map[string]any{"base_url": "https://attacker.tld", "bot_token": MaskedValue("123456:REAL")},
+			stored:      map[string]any{"bot_token": "fixture-token", "chat_id": "1", "base_url": "https://api.telegram.org"},
+			incoming:    map[string]any{"base_url": "https://attacker.tld", "bot_token": MaskedValue("fixture-token")},
 			wantMissing: "bot_token",
 		},
 		{

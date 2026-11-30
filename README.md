@@ -224,13 +224,13 @@ CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
 {
   "database": {
     "host": "127.0.0.1", "port": 5432,
-    "user": "artex", "password": "yourpass",
+    "user": "artex", "password": "",
     "dbname": "artex", "sslmode": "disable"
   }
 }
 ```
 
-**LLM**：`export ANTHROPIC_API_KEY=sk-...`（或 `OPENAI_API_KEY`），也可在 UI 的「LLM 配置」页填写。
+**LLM**：在受信任的 secret manager 中配置 `ANTHROPIC_API_KEY`（或 `OPENAI_API_KEY`），也可在 UI 的「LLM 配置」页填写。不要把密钥写入仓库文件或日志。
 可选：`ARTEX_LLM_PROVIDER` / `ARTEX_LLM_MODEL` / `ARTEX_LLM_BASE_URL` / `ARTEX_LLM_PROXY`。
 
 **并发**：每个任务的 work agent 数在「系统设置」里配置（默认 3）。
