@@ -1,5 +1,8 @@
 # ARTEX source security review
 
+Decision and remediation order: [ADR-0001](docs/adr/0001-artex-homelab-safety-boundary.md)
+and the [scanner readiness guide](docs/guides/homelab-scanner-readiness.md).
+
 Reviewed 2026-11-29. This is a static source and dependency review of the
 standalone `bidwej/artex` fork; it is not a deployment or runtime approval.
 

@@ -11,6 +11,26 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）
 
 ---
 
+> **安全状态：不得用于扫描 bidwej homelab。** ARTEX is a high-risk autonomous
+> testing platform, and this fork is not yet an approved scanner runtime. Do not
+> run its installer, build or launch its containers, expose its UI, or provide
+> it homelab credentials or provider keys. The required isolation and provenance
+> gates are tracked in [ADR-0001](docs/adr/0001-artex-homelab-safety-boundary.md)
+> and [the source security review](SECURITY_REVIEW.md).
+
+## 文档
+
+- [文档索引](docs/README.md)
+- [架构决策](docs/adr/README.md)
+- [homelab 扫描器就绪路线](docs/guides/homelab-scanner-readiness.md)
+- [流量证据说明](docs/reference/traffic-evidence.md)
+
+ARTEX remains a separate project from `apps/security`. The security app owns
+bounded homelab assessment; ARTEX may only become an isolated scanner after
+the gates above are implemented and independently reviewed.
+
+---
+
 ## 截图预览
 
 > 完整交互见[在线 Demo](https://artex-demo.vercel.app/)。
@@ -63,6 +83,11 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）
 ---
 
 ## 安装
+
+> The historical install and build instructions below are retained as project
+> documentation, not as a safe-use recommendation. Do not execute them until
+> every gate in [the readiness guide](docs/guides/homelab-scanner-readiness.md)
+> is closed and independently reviewed.
 
 > **安全状态：尚未批准用于真实 homelab。** ARTEX 是可执行命令、浏览器和 MCP 工具的自主渗透测试平台；当前缺少强制目标范围和出站网络隔离。不要连接真实 homelab、不要提供可访问真实资产的凭据或模型 API key，也不要使用未经验证的 ARTEX 镜像。独立源码审查与未解决问题见 [SECURITY_REVIEW.md](SECURITY_REVIEW.md)。
 
