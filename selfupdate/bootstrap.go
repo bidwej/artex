@@ -48,6 +48,9 @@ type State struct {
 //	② 只剩标记文件          → 说明刚换装完，累计一次尝试；连续失败够多次则回滚
 //	③ 什么都没有            → 正常启动
 func Bootstrap() (Action, State) {
+	if !UpdatesEnabled {
+		return Continue, State{Detail: "Automatic updates are disabled pending verifiable release provenance."}
+	}
 	if os.Getenv(smokeEnv) != "" {
 		return Continue, State{}
 	}

@@ -15,13 +15,14 @@
  *
  * config.json schema (all fields optional except baseUrl):
  * {
- *   "baseUrl": "https://target/",
+ *   "baseUrl": "https://target/",              // in-scope origin
+ *   "allowedOrigins": [],                       // exact extra origins, only if authorized
  *   "chromium": "/usr/bin/chromium",            // or env CHROMIUM
  *   "cookies":   [{"name":"auth","value":"b64json:{\"id\":1,\"username\":\"admin\"}"}],
  *   "localStorage": {"token":"x","isLogin":"1"},
  *   "neutralize": { "fields":["response_code","code","errno","ret"], "success":0,
  *                   "flags":{"success":true,"message":"ok"} },
- *   "forward": true,                            // forward real req then rewrite code; false = offline stub
+ *   "forward": true,                            // forward same-origin API req then rewrite code; false = offline stub
  *   "loginUrlPattern": "/login",               // navigations matching this are suppressed as a fallback
  *   "stubs": [ {"match":"permission|menu|role", "body": { ...full-feature menu... }} ],
  *   "routes": ["/dashboard","/device", ...],   // from routes.txt or the forged menu
@@ -32,7 +33,6 @@
  *   "waitMs": 1200, "perRouteMs": 900, "headless": true
  * }
  */
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 const fs = require('fs');
 const path = require('path');
 
@@ -58,12 +58,70 @@ function loadCfg(p) {
   c.headless = c.headless !== false;
   c.waitUntil = c.waitUntil || 'domcontentloaded';
   c.routeTimeout = c.routeTimeout || 12000;
-  c.captureResponses = c.captureResponses !== false; // record response body samples (forward mode)
-  c.recordWs = c.recordWs !== false;                 // record WebSocket frames + SSE endpoints
+  c.captureResponses = c.captureResponses === true; // opt in; responses may contain credentials or personal data
+  c.captureRequests = c.captureRequests === true;   // opt in; request bodies may contain credentials or personal data
+  c.recordWs = c.recordWs === true;                 // opt in; frames may contain credentials or personal data
   c.respMax = c.respMax || 600;                       // truncation length for captured bodies
   c.proxy = c.proxy || process.env.HTTP_PROXY || process.env.HTTPS_PROXY || '';
+  c.allowedOrigins = c.allowedOrigins || [];
   (c.stubs || []).forEach(s => s._re = new RegExp(s.match));
   return c;
+}
+
+function safeOrigin(raw) {
+  const parsed = new URL(raw);
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash)
+    throw new Error('scope entries must be exact, credential-free http(s) origins');
+  return parsed.origin;
+}
+
+function safeBaseUrl(raw) {
+  const parsed = new URL(raw);
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash)
+    throw new Error('baseUrl must be a credential-free http(s) URL without query or fragment');
+  return parsed;
+}
+
+function inScope(rawUrl, allowedOrigins) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (['data:', 'blob:'].includes(parsed.protocol)) return true;
+    if (parsed.protocol === 'ws:') parsed.protocol = 'http:';
+    if (parsed.protocol === 'wss:') parsed.protocol = 'https:';
+    return ['http:', 'https:'].includes(parsed.protocol) && allowedOrigins.has(parsed.origin);
+  } catch {
+    return false;
+  }
+}
+
+function endpointPath(rawUrl) {
+  const parsed = new URL(rawUrl);
+  const queryKeys = [...new Set([...parsed.searchParams.keys()])].sort();
+  return `${parsed.pathname}${queryKeys.length ? `?${queryKeys.join('&')}` : ''}`;
+}
+
+function redactText(raw) {
+  return String(raw)
+    .replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[REDACTED]')
+    .replace(/((?:access[_-]?token|refresh[_-]?token|api[_-]?key|password|secret|authorization|cookie)\s*[=:]\s*["']?)[^\s"'&,}]+/gi, '$1[REDACTED]');
+}
+
+function redactJson(raw) {
+  try {
+    const redact = value => {
+      if (Array.isArray(value)) return value.map(redact);
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+          key,
+          /(?:token|secret|password|authorization|cookie|api[_-]?key)/i.test(key) ? '[REDACTED]' : redact(item),
+        ]));
+      }
+      return typeof value === 'string' ? redactText(value) : value;
+    };
+    return JSON.stringify(redact(JSON.parse(raw)));
+  } catch {
+    return redactText(raw);
+  }
 }
 
 function cookieValue(v) {
@@ -88,8 +146,12 @@ function neutralize(txt, n) {
 
 (async () => {
   const cfg = loadCfg(process.argv[2] || 'config.json');
-  const origin = new URL(cfg.baseUrl).origin;
-  const host = new URL(cfg.baseUrl).hostname;
+  const baseUrl = safeBaseUrl(cfg.baseUrl);
+  const origin = baseUrl.origin;
+  if (!Array.isArray(cfg.allowedOrigins) || cfg.allowedOrigins.some(item => typeof item !== 'string'))
+    throw new Error('allowedOrigins must be an array of exact http(s) origins');
+  const allowedOrigins = new Set([origin, ...cfg.allowedOrigins.map(safeOrigin)]);
+  const host = baseUrl.hostname;
   const rec = [];           // {m,u,b,resp,ct}
   const chunks = new Set();
   const ws = [];            // {url,dir,data}  WebSocket frames
@@ -99,7 +161,7 @@ function neutralize(txt, n) {
     process.env.HTTP_PROXY = cfg.proxy;
     process.env.HTTPS_PROXY = cfg.proxy;
   }
-  const launchArgs = ['--no-sandbox', '--disable-dev-shm-usage', '--ignore-certificate-errors'];
+  const launchArgs = ['--disable-dev-shm-usage'];
   if (cfg.proxy) launchArgs.push(`--proxy-server=${cfg.proxy}`);
   const browser = await puppeteer.launch({
     executablePath: cfg.chromium, headless: cfg.headless,
@@ -116,7 +178,9 @@ function neutralize(txt, n) {
       cdp.on('Network.webSocketCreated', e => { wsUrl[e.requestId] = e.url; });
       const onFrame = dir => e => {
         const p = e.response && e.response.payloadData;
-        if (p != null) ws.push({ url: (wsUrl[e.requestId] || '').replace(origin, ''), dir, data: String(p).slice(0, cfg.respMax) });
+        const url = wsUrl[e.requestId] || '';
+        if (p != null && inScope(url, allowedOrigins))
+          ws.push({ url: endpointPath(url), dir, data: redactText(String(p).slice(0, cfg.respMax)) });
       };
       cdp.on('Network.webSocketFrameSent', onFrame('send'));
       cdp.on('Network.webSocketFrameReceived', onFrame('recv'));
@@ -146,6 +210,7 @@ function neutralize(txt, n) {
   await page.setRequestInterception(true);
   page.on('request', async (req) => {
     const u = req.url(), m = req.method();
+    if (!inScope(u, allowedOrigins)) return req.abort('blockedbyclient');
     if (/\.js(\?|$)/.test(u) && /\/assets\/|\/static\/|\/js\//.test(u)) chunks.add(u.split('/').pop());
 
     // suppress fallback login navigations (after the app has bootstrapped)
@@ -155,7 +220,8 @@ function neutralize(txt, n) {
     }
     if (!cfg.apiPattern.test(u)) return req.continue();
 
-    const entry = { m, u: u.replace(origin, '').split('?')[0], full: u, b: req.postData() ? req.postData().slice(0, 400) : null };
+    const entry = { m, u: endpointPath(u) };
+    if (cfg.captureRequests && req.postData()) entry.b = redactJson(req.postData().slice(0, 400));
     rec.push(entry);
 
     // explicit stubs (menu / permission forgery) win
@@ -174,9 +240,9 @@ function neutralize(txt, n) {
     try {
       const headers = Object.assign({}, req.headers());
       if (cfg.cookies) headers.cookie = cfg.cookies.map(c => `${c.name}=${cookieValue(c.value)}`).join('; ');
-      const r = await fetch(u, { method: m, headers, body: (m !== 'GET' && m !== 'HEAD') ? req.postData() : undefined });
+      const r = await fetch(u, { method: m, headers, redirect: 'manual', body: (m !== 'GET' && m !== 'HEAD') ? req.postData() : undefined });
       const t = await r.text();
-      if (cfg.captureResponses) { entry.resp = t.slice(0, cfg.respMax); entry.ct = r.headers.get('content-type') || ''; }
+      if (cfg.captureResponses) { entry.resp = redactJson(t.slice(0, cfg.respMax)); entry.ct = r.headers.get('content-type') || ''; }
       req.respond({ status: 200, contentType: 'application/json', body: neutralize(t, cfg.neutralize) });
     } catch (e) {
       req.respond({ status: 200, contentType: 'application/json', body: '{"response_code":0,"code":0,"data":{}}' });

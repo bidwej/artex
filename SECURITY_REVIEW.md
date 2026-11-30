@@ -7,9 +7,10 @@ standalone `bidwej/artex` fork; it is not a deployment or runtime approval.
 
 - Repository: [`bidwej/artex`](https://github.com/bidwej/artex), forked from
   the public archival copy [`Hinln/ARTEX`](https://github.com/Hinln/ARTEX).
-- Reviewed ARTEX source: `972eb05`, based on archived v0.3.15 commit
+- Reviewed upstream-derived ARTEX source: `972eb05`, based on archived v0.3.15 commit
   `e6ec56999175509551a1e43a3ee3b053d0941bd9`. Current `main` also contains
-  the Dependabot configuration, dependency fixes, and this review document.
+  dependency fixes and review documents. The current review also considers the
+  uncommitted working-tree hardening changes; it does not certify a release.
 - The original source project was withdrawn. The pinned archival commit gives
   a reproducible source reference, but does not establish maintainer identity,
   release provenance, or safe binaries.
@@ -36,12 +37,11 @@ but cannot prove the binary was clean or certify any image. Do not use the
 
 Local audits (govulncheck, npm audit, Betterleaks) drove the findings below.
 GitHub Dependabot alerts and automated security fixes are enabled on the fork,
-and `.github/dependabot.yml` is on `main` for weekly Go, npm and Docker update
-PRs. GitHub requires an additional version-updates setting for forks; that
-setting has not been verified. The existing GitHub release workflow was not
-changed. eai-core supplies the pinned Betterleaks wrapper and generated
-Forgejo scanner workflow; it is not added as a private Python dependency of
-this Go/TypeScript project.
+and `.github/dependabot.yml` is on `main` for weekly Go, npm, Docker, and
+GitHub Actions update PRs. GitHub's separate version-updates setting for forks
+is enabled. eai-core supplies the pinned Betterleaks wrapper and generated
+Forgejo scanner workflow; it is not added as a project dependency of this
+Go/TypeScript repository.
 
 - Go: `govulncheck@v1.10.0` initially reported reachable module and Go
   standard-library vulnerabilities. The fork checkout now upgrades
@@ -77,36 +77,61 @@ files at scan time; they do not establish that the project is safe to run.
 The following findings keep this source unsuitable for live homelab use until
 they are fixed and reviewed:
 
-1. **No mandatory scope gate.** `guard/guard.go` says the RoE authorization
+1. **No mandatory scope gate (unresolved).** `guard/guard.go` says the RoE authorization
    scope mechanism was removed. `Guard.New()` creates a guard with no
    interceptor, and the pre-tool hook allows calls when no blocking rule
    matches. The remaining interception rules are user-configurable and may be
    disabled or removed. Tool access is not bound to a reviewed set of targets,
    permitted actions, or run expiry.
-2. **Child tools inherit process secrets.** `server/customtool.go` builds the
-   Python tool environment from `os.Environ()`. ARTEX reads model API keys in
-   `agent/provider.go`, so a custom tool can read credentials and other server
-   secrets available to the parent process.
-3. **Network exposure is easy.** The CLI defaults to `:8787`, and
-   `docker-compose.yml` publishes `8787:8787` on all host interfaces. An
-   operator can unintentionally expose the console beyond loopback.
-4. **JWT query-string support leaks credentials.** `server/auth.go` accepts
-   `?token=` as an authentication source. URLs can be copied into browser
-   history, access logs, or monitoring systems.
-5. **Build inputs are not reproducible enough for a trusted runtime.** The
-   Dockerfile pipes a live NodeSource setup script into a shell, installs
-   Playwright packages at `latest`, runs as root, and consumes a prebuilt
-   ARTEX binary. The Compose file uses the mutable `autumn27/artex:latest`
-   image by default. Do not use the upstream Dockerfile or Compose file as a
-   trusted deployment recipe.
+2. **Most child tools still inherit process secrets (unresolved).** The custom
+   Python script executor now passes only runtime and explicit proxy variables.
+   However, the `norma` Bash and MCP subprocess paths still inherit `os.Environ()`.
+   The server process receives a database DSN through Compose, so untrusted agent
+   commands can read it. Compose no longer passes provider API keys or the
+   updater token, but manually configured process environment values would also
+   be exposed. The generic command, shell, MCP, and HTTP tools can still reach
+   targets outside a task's intended scope.
+3. **Listener defaults are reduced, not an egress boundary.** The CLI and
+   Compose port now bind to loopback by default. An explicit `-addr` override
+   or reverse proxy can still expose the console; neither setting constrains
+   the agent's outbound connections.
+4. **JWT query-string authentication is removed.** Authentication now accepts
+   the Authorization header or the same-site cookie. Development CORS is
+   restricted to the two documented localhost origins, and SSE uses cookies.
+5. **Deployment provenance is still unresolved.** Compose now requires an
+   explicit `ARTEX_IMAGE` instead of defaulting to a mutable upstream image.
+   The Dockerfile still downloads a live setup script, installs Playwright
+   packages at `latest`, runs as root, and copies a prebuilt ARTEX binary.
+   The tag workflow now creates only temporary build artifacts; it publishes
+   neither GitHub Releases nor Docker Hub images. Workflow permissions are
+   read-only, but actions still use mutable version tags. Do not build or run
+   this recipe as a trusted scanner yet. The in-app updater, startup replacement,
+   and rollback are disabled until release provenance is verifiable; the
+   checksum bundled beside a release binary is not an independent signature.
+6. **API-recon runtime has safer defaults, but still needs isolation.** The
+   browser script no longer disables TLS validation or Chromium's sandbox,
+   blocks intercepted HTTP requests outside its exact origin allowlist, and
+   disables request/response/WebSocket body capture by default. Explicit
+   capture redacts common credential fields. The runtime image still runs as
+   root, and shell/network egress is not confined to the allowed origin; use
+   only inside a separate, non-root, per-run network sandbox after that is
+   implemented.
+7. **The ARTEX runtime still has privileged capabilities (unresolved).** The
+   admin-configurable custom command, generic Bash, HTTP, and MCP tools can run
+   arbitrary code or contact arbitrary destinations. Binding the web UI to
+   loopback and changing browser interception do not constrain those tools.
+   A live assessment needs an OS/container boundary that denies access to host
+   files, secrets, Docker sockets, and out-of-scope network destinations.
 
-These findings were documented, not represented as fixed by dependency bumps.
-Do not install, build, or run ARTEX against the homelab. A future live
-evaluation requires a separate reviewed design that adds mandatory per-run
-scope enforcement, isolates the runtime and its child processes, prevents raw
-provider keys from entering the agent environment, limits network reachability,
-and verifies a reproducible image from reviewed source. Any forked fixes must
-be reviewed and scanned again before use.
+The unresolved findings remain blockers; dependency upgrades and safer defaults
+do not make ARTEX fit for homelab scans. `apps/security` has a separate goal:
+identify homelab vulnerabilities through explicit, bounded assessment stages.
+It must not import or discover ARTEX or the infra tree. Treat ARTEX as a
+separate high-risk scanner candidate; it cannot be connected to the live
+homelab until mandatory per-run scope enforcement, process/credential
+isolation, network egress enforcement outside the agent, and a reproducible
+image built from reviewed source are implemented and independently reviewed.
+Any fixes must be reviewed and scanned again before use.
 
 ## Validation record
 

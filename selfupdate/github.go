@@ -15,6 +15,11 @@ import (
 // 远程代码执行通道，对一个渗透测试平台来说这个口子开不得。
 const Repo = "Hinln/ARTEX"
 
+// UpdatesEnabled stays false until releases have verifiable provenance. A
+// checksum published beside a binary in the same GitHub release does not prove
+// who built either artifact or that it came from this reviewed source.
+const UpdatesEnabled = false
+
 // GitHubTokenEnv 只由后端进程读取，不通过前端或配置 API 传递令牌。
 const GitHubTokenEnv = "ARTEX_UPDATE_GITHUB_TOKEN"
 

@@ -397,8 +397,8 @@ func execPython(ctx context.Context, interp, key, code string, params map[string
 	defer cancel()
 	c := exec.CommandContext(runCtx, interp, tmp)
 	c.Dir = workDir
-	c.Env = append(os.Environ(), sessionEnv...) // 会话代理 env
-	for k, v := range params {                  // 标量参数镜像成 TOOL_<NAME>
+	c.Env = scriptEnvironment(sessionEnv)
+	for k, v := range params { // 标量参数镜像成 TOOL_<NAME>
 		if sv, ok := scalarStr(v); ok {
 			c.Env = append(c.Env, "TOOL_"+strings.ToUpper(k)+"="+sv)
 		}
@@ -413,6 +413,43 @@ func execPython(ctx context.Context, interp, key, code string, params map[string
 		body += "\n[exit: " + err.Error() + "]"
 	}
 	return body, nil
+}
+
+// scriptEnvironment gives user-authored custom scripts only the runtime
+// variables they need and the explicitly configured recording-proxy settings.
+// In particular, provider, database, update, and host credentials must never be
+// inherited from the ARTEX server process.
+func scriptEnvironment(sessionEnv []string) []string {
+	allowed := map[string]struct{}{
+		"PATH": {}, "HOME": {}, "TMPDIR": {}, "TMP": {}, "TEMP": {},
+		"SYSTEMROOT": {}, "SYSTEMDRIVE": {}, "WINDIR": {}, "USERPROFILE": {},
+		"LANG": {}, "LC_ALL": {}, "LC_CTYPE": {},
+	}
+	proxy := map[string]struct{}{
+		"HTTP_PROXY": {}, "HTTPS_PROXY": {}, "ALL_PROXY": {},
+		"NODE_USE_ENV_PROXY": {}, "SSL_CERT_FILE": {}, "CURL_CA_BUNDLE": {},
+		"REQUESTS_CA_BUNDLE": {}, "GIT_SSL_CAINFO": {}, "NODE_EXTRA_CA_CERTS": {},
+	}
+	env := make([]string, 0, len(allowed)+len(proxy))
+	for _, entry := range os.Environ() {
+		name, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		if _, ok := allowed[strings.ToUpper(name)]; ok {
+			env = append(env, entry)
+		}
+	}
+	for _, entry := range sessionEnv {
+		name, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		if _, ok := proxy[strings.ToUpper(name)]; ok {
+			env = append(env, entry)
+		}
+	}
+	return env
 }
 
 // ---------- http:原生请求 + 代理 ----------
