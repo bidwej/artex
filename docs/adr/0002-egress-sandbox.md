@@ -126,3 +126,23 @@ The remaining residuals from the audit were closed the same day:
    compose image without a `@sha256:` digest (references through
    `ARTEX_IMAGE` are the operator's documented runtime responsibility and
    must resolve to a digest before boot).
+
+## Amendment 2026-11-29: provenance review and continuous guard
+
+1. **Image integrity, measured.** Both pinned digests were re-resolved
+   against `registry-1.docker.io` and return HTTP 200, so the enforcement
+   points are content-addressed and tamper-evident: `ubuntu/squid@sha256:72
+   3891b5…` and `postgres@sha256:9d9e487c…`. Neither equals the tag head
+   today (`ubuntu/squid:latest`/`edge` is `6a097f68…`, `postgres:16-alpine`
+   is `f2f98726…`) — expected, the pins hold older immutable snapshots.
+2. **Trust, honestly open.** No signature verifier (cosign/notation) is
+   installed and Docker Hub exposes no per-tag signature data for these
+   repos, so digest pinning proves *integrity*, not *provenance*: who built
+   the base layers and the ARTEX source-to-image build remains an open
+   ADR-0001 gate. Until it closes, treat both base images as reviewed-code
+   candidates, not trusted artifacts.
+3. **The runtime guard is now scheduled, not just opt-in.** A Windows
+   scheduled task ("ARTEX Runtime Egress Guard", daily 06:17) runs
+   `scripts/runtime-guard.cmd`; `scripts/install-guard-task.ps1` installs
+   and smoke-tests it. Continuous assurance no longer depends on someone
+   remembering the opt-in flag.

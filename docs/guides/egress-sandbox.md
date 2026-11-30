@@ -116,6 +116,33 @@ itself.
 Verified 2026-11-30 on the Windows/Podman host: all probes held; the run
 cleans up its networks and containers even on failure.
 
+### Scheduled run
+
+The guard also runs daily at 06:17 as the Windows scheduled task **ARTEX
+Runtime Egress Guard**, via `scripts/runtime-guard.cmd`. To install or
+re-register it (the installer smoke-tests the guard once):
+
+```powershell
+powershell -File scripts/install-guard-task.ps1
+```
+
+To remove it: `Unregister-ScheduledTask -TaskName "ARTEX Runtime Egress Guard" -Confirm:$false`.
+
+## Image provenance
+
+Measured 2026-11-29 against `registry-1.docker.io`: both pinned digests
+resolve (HTTP 200), so the Squid and Postgres enforcement points are
+content-addressed. Neither pin equals today's tag head (`ubuntu/squid:latest`
+moved to `6a097f68…`, `postgres:16-alpine` to `f2f98726…`), which is the
+point of pinning — the tags cannot move the boundary under us.
+
+What the digests do **not** give is trust: no signature verifier
+(cosign/notation) is installed and Docker Hub publishes no per-tag signature
+data for these repos, so who built the base layers is unverified. Review the
+`ubuntu/squid` and `postgres` Dockerfiles before treating them as trusted,
+and treat the ARTEX source-to-image build the same way; this is an open
+ADR-0001 gate, recorded in the ADR-0002 amendment.
+
 ## Known limits
 
 - The sandbox constrains the network, resources, and credential flow, but
@@ -123,8 +150,10 @@ cleans up its networks and containers even on failure.
   not trust. The provenance/signing gate and the live-target authorization
   gate remain open in
   [ADR-0001](adr/0001-artex-homelab-safety-boundary.md), and ARTEX remains
-  unapproved for scanning the bidwej homelab.
-- The runtime guard is opt-in (it pulls images and fetches a real
-  allowlisted host). Run it after any change to `sandbox/`, the sandbox
-  compose, or the rendered proxy config, and after any Podman/Squid
-  upgrade.
+  unapproved for scanning the bidwej homelab. The authorization flow is
+  drafted, not in force, as
+  [ADR-0003](adr/0003-live-target-authorization-flow.md) (Proposed).
+- The runtime guard pulls images and fetches a real allowlisted host, so it
+  needs Podman and network. The scheduled task covers daily assurance; also
+  run it by hand after any change to `sandbox/`, the sandbox compose, or the
+  rendered proxy config, and after any Podman/Squid upgrade.
