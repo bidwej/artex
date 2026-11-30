@@ -141,8 +141,9 @@ The remaining residuals from the audit were closed the same day:
    the base layers and the ARTEX source-to-image build remains an open
    ADR-0001 gate. Until it closes, treat both base images as reviewed-code
    candidates, not trusted artifacts.
-3. **The runtime guard is now scheduled, not just opt-in.** A Windows
-   scheduled task ("ARTEX Runtime Egress Guard", daily 06:17) runs
-   `scripts/runtime-guard.cmd`; `scripts/install-guard-task.ps1` installs
-   and smoke-tests it. Continuous assurance no longer depends on someone
-   remembering the opt-in flag.
+3. **The runtime guard is now scheduled, not just opt-in.** The
+   cross-platform `cmd/guardtask` (`go run ./cmd/guardtask install`)
+   registers a daily 06:17 run — schtasks on Windows, the user's crontab on
+   Linux/macOS — and smoke-tests the guard once at install time.
+   Continuous assurance no longer depends on someone remembering the
+   opt-in flag.

@@ -118,15 +118,17 @@ cleans up its networks and containers even on failure.
 
 ### Scheduled run
 
-The guard also runs daily at 06:17 as the Windows scheduled task **ARTEX
-Runtime Egress Guard**, via `scripts/runtime-guard.cmd`. To install or
-re-register it (the installer smoke-tests the guard once):
+The guard also runs daily at 06:17 via the platform scheduler, installed by a
+cross-platform Go command (works on Windows, Linux, and macOS):
 
-```powershell
-powershell -File scripts/install-guard-task.ps1
+```sh
+go run ./cmd/guardtask install   # register + smoke-test once
+go run ./cmd/guardtask run       # just run the guard now
+go run ./cmd/guardtask remove    # drop the schedule
 ```
 
-To remove it: `Unregister-ScheduledTask -TaskName "ARTEX Runtime Egress Guard" -Confirm:$false`.
+On Windows it registers the "ARTEX Runtime Egress Guard" scheduled task; on
+Linux/macOS it appends a line to the user's crontab.
 
 ## Image provenance
 
