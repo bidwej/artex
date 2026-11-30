@@ -507,7 +507,11 @@ type JudgeConfig struct {
 // follows dwarfs a few KV reads, and freshness avoids a cache-invalidation path.
 func (i *Interceptor) judgeConfig() JudgeConfig {
 	c := JudgeConfig{
-		Enabled:           i.db.GetBool(settingJudgeEnabled, false),
+		// Default on: a gated tool call that matches no rule must never fall
+		// through to a silent allow. The closed judge reviews it in code-owned
+		// questions; any failure escalates to a human (ask), and an ask whose
+		// timeout expires is denied. Operators can still disable it explicitly.
+		Enabled:           i.db.GetBool(settingJudgeEnabled, true),
 		Mode:              i.getSettingChoice(settingJudgeMode, JudgeModeClosed, JudgeModeClosed, JudgeModeFreeform),
 		ProfileID:         int64(i.getSettingInt(settingJudgeProfileID, 0)),
 		TimeoutSeconds:    i.getSettingInt(settingJudgeTimeoutSecs, defaultJudgeTimeoutSecs),
