@@ -22,16 +22,16 @@ import (
 // back unchanged means "this field was not modified", and the server keeps the
 // original value in the database accordingly (see notify.MergeConfig).
 type notifyChannelDTO struct {
-	ID         int64          `json:"id"`
-	Name       string         `json:"name"`
-	Kind       string         `json:"kind"`
-	Enabled    bool           `json:"enabled"`
-	Mode       string         `json:"mode"`
-	Config     map[string]any `json:"config"`
-	Filter     notify.Filter  `json:"filter"`
-	RatePerMin int            `json:"rate_per_min"`
-	CreatedAt  time.Time      `json:"created_at"`
-	UpdatedAt  time.Time      `json:"updated_at"`
+	ID         int64           `json:"id"`
+	Name       string          `json:"name"`
+	Kind       string          `json:"kind"`
+	Enabled    bool            `json:"enabled"`
+	Mode       string          `json:"mode"`
+	Config     notifyConfigDTO `json:"config"`
+	Filter     notify.Filter   `json:"filter"`
+	RatePerMin int             `json:"rate_per_min"`
+	CreatedAt  time.Time       `json:"created_at"`
+	UpdatedAt  time.Time       `json:"updated_at"`
 	// SecretKeys tells the frontend which fields are credentials, so it can render
 	// password inputs and a "leave empty to keep unchanged" hint. Declared by the
 	// channel itself (notify.Channel.SecretKeys); the frontend hardcodes no
@@ -78,7 +78,7 @@ func toNotifyChannelDTO(ch *db.NotificationChannel) notifyChannelDTO {
 		Kind:       ch.Kind,
 		Enabled:    ch.IsEnabled(),
 		Mode:       ch.Mode,
-		Config:     notify.MaskConfig(ch.Kind, cfg),
+		Config:     notifyConfigFromMap(notify.MaskConfig(ch.Kind, cfg)),
 		Filter:     notify.ParseFilter(ch.Filter),
 		RatePerMin: ch.RatePerMin,
 		CreatedAt:  ch.CreatedAt,
@@ -121,14 +121,10 @@ func (s *Server) notifyMeta(w http.ResponseWriter, r *http.Request) {
 	if pg == nil {
 		return
 	}
-	kinds := make([]map[string]any, 0, len(notify.Kinds()))
+	kinds := make([]notifyKindDTO, 0, len(notify.Kinds()))
 	for _, k := range notify.Kinds() {
 		ch, _ := notify.Get(k)
-		kinds = append(kinds, map[string]any{
-			"kind":                 k,
-			"default_rate_per_min": ch.DefaultRatePerMin(),
-			"secret_keys":          ch.SecretKeys(),
-		})
+		kinds = append(kinds, notifyKindDTO{Kind: k, DefaultRatePerMin: ch.DefaultRatePerMin(), SecretKeys: ch.SecretKeys()})
 	}
 	baseURL, _, _ := pg.GetSetting(settingNotifyPublicBaseURL)
 	digest, _, _ := pg.GetSetting(settingNotifyDigestMinutes)
@@ -137,16 +133,7 @@ func (s *Server) notifyMeta(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{
-		"kinds":               kinds,
-		"enabled":             pg.GetBool(settingNotifyEnabled, true),
-		"public_base_url":     baseURL,
-		"digest_interval_min": digest,
-		"defaults": map[string]any{
-			"digest_interval_min": notifyDefaultDigestMinutes,
-		},
-		"stats": stats,
-	})
+	writeJSON(w, 200, responsenotifyMeta{Kinds: kinds, Enabled: pg.GetBool(settingNotifyEnabled, true), PublicBaseUrl: baseURL, DigestIntervalMin: digest, Defaults: responsenotifyMetaField5{DigestIntervalMin: notifyDefaultDigestMinutes}, Stats: stats})
 }
 
 func (s *Server) notifyListChannels(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +150,7 @@ func (s *Server) notifyListChannels(w http.ResponseWriter, r *http.Request) {
 	for _, ch := range channels {
 		out = append(out, toNotifyChannelDTO(ch))
 	}
-	writeJSON(w, 200, map[string]any{"channels": out})
+	writeJSON(w, 200, responsenotifyListChannels{Channels: out})
 }
 
 // notifyChannelRequest is the request body for creating/updating a channel.
@@ -172,13 +159,13 @@ func (s *Server) notifyListChannels(w http.ResponseWriter, r *http.Request) {
 // "sent as zero value": under PATCH semantics, fields that were not sent must
 // keep their original values in the database.
 type notifyChannelRequest struct {
-	Name       *string        `json:"name"`
-	Kind       *string        `json:"kind"`
-	Enabled    *bool          `json:"enabled"`
-	Mode       *string        `json:"mode"`
-	Config     map[string]any `json:"config"`
-	Filter     *notify.Filter `json:"filter"`
-	RatePerMin *int           `json:"rate_per_min"`
+	Name       *string          `json:"name"`
+	Kind       *string          `json:"kind"`
+	Enabled    *bool            `json:"enabled"`
+	Mode       *string          `json:"mode"`
+	Config     *notifyConfigDTO `json:"config"`
+	Filter     *notify.Filter   `json:"filter"`
+	RatePerMin *int             `json:"rate_per_min"`
 }
 
 func (s *Server) notifyCreateChannel(w http.ResponseWriter, r *http.Request) {
@@ -187,7 +174,7 @@ func (s *Server) notifyCreateChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req notifyChannelRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, "request body is not valid JSON: "+err.Error())
 		return
 	}
@@ -204,7 +191,12 @@ func (s *Server) notifyCreateChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	channel, _ := notify.Get(*req.Kind)
-	if err := channel.Validate(req.Config); err != nil {
+	config, err := notifyConfigMapForKind(*req.Kind, req.Config)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := channel.Validate(config); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -252,7 +244,7 @@ func (s *Server) notifyCreateChannel(w http.ResponseWriter, r *http.Request) {
 		raw, _ := json.Marshal(req.Filter)
 		ch.Filter = raw
 	}
-	rawCfg, _ := json.Marshal(req.Config)
+	rawCfg, _ := json.Marshal(config)
 	ch.Config = rawCfg
 
 	id, err := pg.SaveNotificationChannel(r.Context(), ch)
@@ -260,7 +252,7 @@ func (s *Server) notifyCreateChannel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": id})
+	writeJSON(w, 200, responsepgSaveMCP{Id: id})
 }
 
 func (s *Server) notifyUpdateChannel(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +271,7 @@ func (s *Server) notifyUpdateChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req notifyChannelRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, "request body is not valid JSON: "+err.Error())
 		return
 	}
@@ -309,7 +301,12 @@ func (s *Server) notifyUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	// changes, the operator must re-affirm the credential fields, otherwise
 	// "change the address only, keep the credentials" would send the real
 	// credentials from the database to the new address.
-	merged, err := notify.PrepareConfigUpdate(kind, stored, req.Config)
+	incoming, err := notifyConfigMapForKind(kind, req.Config)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	merged, err := notify.PrepareConfigUpdate(kind, stored, incoming)
 	if err != nil {
 		writeErr(w, 400, err.Error())
 		return
@@ -382,14 +379,14 @@ func (s *Server) notifyUpdateChannel(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		writeJSON(w, 200, map[string]any{"id": id})
+		writeJSON(w, 200, responsepgSaveMCP{Id: id})
 		return
 	}
 	if _, err := pg.SaveNotificationChannel(r.Context(), ch); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": id})
+	writeJSON(w, 200, responsepgSaveMCP{Id: id})
 }
 
 func (s *Server) notifyDeleteChannel(w http.ResponseWriter, r *http.Request) {
@@ -406,7 +403,7 @@ func (s *Server) notifyDeleteChannel(w http.ResponseWriter, r *http.Request) {
 		notifyChannelLookupErr(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }
 
 // notifyTestChannel sends one test message with the currently saved
@@ -459,10 +456,7 @@ func (s *Server) notifyTestChannel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 502, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{
-		"ok":         true,
-		"latency_ms": time.Since(start).Milliseconds(),
-	})
+	writeJSON(w, 200, responsenotifyTestChannel{Ok: true, LatencyMs: time.Since(start).Milliseconds()})
 }
 
 // notifyTestMessage builds the test message. Its content is deliberately
@@ -512,7 +506,7 @@ func (s *Server) notifyListDeliveries(w http.ResponseWriter, r *http.Request) {
 	for _, dl := range items {
 		out = append(out, toNotifyDeliveryDTO(dl))
 	}
-	writeJSON(w, 200, map[string]any{"deliveries": out, "total": total, "page": page, "page_size": pageSize})
+	writeJSON(w, 200, responsenotifyListDeliveries{Deliveries: out, Total: total, Page: page, PageSize: pageSize})
 }
 
 func (s *Server) notifyRetryDelivery(w http.ResponseWriter, r *http.Request) {
@@ -529,7 +523,7 @@ func (s *Server) notifyRetryDelivery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }
 
 // notifyChannelLookupErr translates "channel does not exist" into 404, all other

@@ -121,7 +121,7 @@ func composeChatMentionMessage(pg *db.DB, message string) (string, error) {
 		var value any
 		decoder := json.NewDecoder(strings.NewReader(string(blob)))
 		decoder.UseNumber()
-		if err := decoder.Decode(&value); err != nil {
+		if err := decodeStrictJSON(decoder, &value); err != nil {
 			return "", err
 		}
 		blob, err = json.Marshal(boundChatMentionValue(value))

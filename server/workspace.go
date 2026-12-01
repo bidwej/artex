@@ -356,7 +356,7 @@ func (s *Server) wsList(w http.ResponseWriter, r *http.Request) {
 		}
 		return out[i].Name < out[j].Name
 	})
-	writeJSON(w, 200, map[string]any{"path": s.wsRel(abs), "entries": out})
+	writeJSON(w, 200, responsewsList{Path: s.wsRel(abs), Entries: out})
 }
 
 // GET /api/workspace/read?path=<rel> — inline text for view/edit. Binary or oversize
@@ -434,7 +434,7 @@ func (s *Server) wsRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fi.Size() > maxWorkspaceRead {
-		writeJSON(w, 200, map[string]any{"path": s.wsRel(abs), "size": fi.Size(), "too_large": true, "binary": true})
+		writeJSON(w, 200, responsewsRead1{Path: s.wsRel(abs), Size: fi.Size(), TooLarge: true, Binary: true})
 		return
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxWorkspaceRead+1))
@@ -443,14 +443,14 @@ func (s *Server) wsRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(data) > maxWorkspaceRead {
-		writeJSON(w, 200, map[string]any{"path": s.wsRel(abs), "size": fi.Size(), "too_large": true, "binary": true})
+		writeJSON(w, 200, responsewsRead1{Path: s.wsRel(abs), Size: fi.Size(), TooLarge: true, Binary: true})
 		return
 	}
 	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
-		writeJSON(w, 200, map[string]any{"path": s.wsRel(abs), "size": fi.Size(), "binary": true})
+		writeJSON(w, 200, responsewsRead3{Path: s.wsRel(abs), Size: fi.Size(), Binary: true})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"path": s.wsRel(abs), "size": fi.Size(), "binary": false, "content": string(data)})
+	writeJSON(w, 200, responsewsRead4{Path: s.wsRel(abs), Size: fi.Size(), Binary: false, Content: string(data)})
 }
 
 // POST /api/workspace/write  {path, content} — create/overwrite a text file.
@@ -484,7 +484,7 @@ func (s *Server) wsWrite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, safeFSErr(err))
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "path": s.wsRel(cp.realPath)})
+	writeJSON(w, 200, responsewsMkdir{Ok: true, Path: s.wsRel(cp.realPath)})
 }
 
 // POST /api/workspace/mkdir  {path}
@@ -513,7 +513,7 @@ func (s *Server) wsMkdir(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, safeFSErr(err))
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "path": s.wsRel(cp.realPath)})
+	writeJSON(w, 200, responsewsMkdir{Ok: true, Path: s.wsRel(cp.realPath)})
 }
 
 // DELETE /api/workspace/delete?path=<rel> — removes a file or a directory tree
@@ -564,7 +564,7 @@ func (s *Server) wsDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, safeFSErr(err))
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }
 
 // GET /api/workspace/download?path=<rel> — stream a file as an attachment.
@@ -700,7 +700,7 @@ func (s *Server) wsUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		saved++
 	}
-	writeJSON(w, 200, map[string]any{"uploaded": saved})
+	writeJSON(w, 200, responsewsUpload{Uploaded: saved})
 }
 
 // refuseUploadSymlink rejects a destination that is already a symlink. os.Create

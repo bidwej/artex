@@ -18,7 +18,7 @@ func (s *Server) pgListTriggers(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"triggers": trs})
+	writeJSON(w, 200, responsepgListTriggers{Triggers: trs})
 }
 
 type triggerReq struct {
@@ -117,7 +117,7 @@ func (s *Server) pgUpdateTrigger(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }
 
 func (s *Server) pgDeleteTrigger(w http.ResponseWriter, r *http.Request) {
@@ -134,5 +134,5 @@ func (s *Server) pgDeleteTrigger(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": id})
+	writeJSON(w, 200, deleteCountResponse{Deleted: id})
 }

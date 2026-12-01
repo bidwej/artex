@@ -301,7 +301,7 @@ func (s *Server) handleSideQuestions(w http.ResponseWriter, r *http.Request, p s
 			writeErr(w, 500, err.Error())
 			return
 		}
-		writeJSON(w, 200, map[string]bool{"cleared": true})
+		writeJSON(w, 200, clearedResponse{Cleared: true})
 		return
 	}
 	snap, err := s.sideSnapshot(r.Context(), p)
@@ -326,16 +326,16 @@ func (s *Server) handleSideQuestions(w http.ResponseWriter, r *http.Request, p s
 			writeErr(w, 500, err.Error())
 			return
 		}
-		var meta any
+		var meta *sideQuestionSnapshotDTO
 		if snap != nil {
 			_, modelErr := s.sideProvider(snap.Model)
 			reason := ""
 			if modelErr != nil {
 				reason = modelErr.Error()
 			}
-			meta = map[string]any{"captured_at": snap.CapturedAt, "model": snap.Model, "available": modelErr == nil, "reason": reason}
+			meta = &sideQuestionSnapshotDTO{CapturedAt: snap.CapturedAt, Model: snap.Model, Available: modelErr == nil, Reason: reason}
 		}
-		writeJSON(w, 200, map[string]any{"items": items, "current": current, "next_cursor": next, "snapshot": meta})
+		writeJSON(w, 200, responsehandleSideQuestions{Items: items, Current: current, NextCursor: next, Snapshot: meta})
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
@@ -343,7 +343,7 @@ func (s *Server) handleSideQuestions(w http.ResponseWriter, r *http.Request, p s
 		Question string `json:"question"`
 		ClientID string `json:"client_request_id"`
 	}
-	if json.NewDecoder(r.Body).Decode(&in) != nil {
+	if decodeStrictJSON(json.NewDecoder(r.Body), &in) != nil {
 		writeErr(w, 400, "bad json")
 		return
 	}
@@ -522,7 +522,7 @@ func (s *Server) cancelSideRequest(w http.ResponseWriter, r *http.Request) {
 		run.cancel()
 	}
 	s.side.mu.Unlock()
-	writeJSON(w, 200, map[string]bool{"cancelled": true})
+	writeJSON(w, 200, cancelledResponse{Cancelled: true})
 }
 
 func (s *Server) sideEvents(w http.ResponseWriter, r *http.Request) {

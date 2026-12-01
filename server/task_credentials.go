@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/notify"
@@ -13,17 +14,29 @@ import (
 // save_task_credential tool; these routes serve the UI (task detail tab) and the
 // creation dialog.
 
+type taskCredentialDTO struct {
+	ID        int64     `json:"id"`
+	TaskID    int64     `json:"task_id"`
+	Domain    string    `json:"domain"`
+	Username  string    `json:"username"`
+	Password  string    `json:"password"`
+	Source    string    `json:"source"`
+	Note      string    `json:"note"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // taskCredentialDTO masks the password server-side; an empty password stays
 // empty (the "agent generates" mode). Agent tools read the stored value directly.
-func taskCredentialDTO(c db.TaskCredential) map[string]any {
+func taskCredentialResponse(c db.TaskCredential) taskCredentialDTO {
 	pass := c.Password
 	if pass != "" {
 		pass = notify.MaskedPrefix
 	}
-	return map[string]any{
-		"id": c.ID, "task_id": c.TaskID, "domain": c.Domain, "username": c.Username,
-		"password": pass, "source": c.Source, "note": c.Note,
-		"created_at": c.CreatedAt, "updated_at": c.UpdatedAt,
+	return taskCredentialDTO{
+		ID: c.ID, TaskID: c.TaskID, Domain: c.Domain, Username: c.Username,
+		Password: pass, Source: c.Source, Note: c.Note,
+		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 
@@ -51,9 +64,9 @@ func (s *Server) listTaskCredentials(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	out := make([]map[string]any, 0, len(list))
+	out := make([]taskCredentialDTO, 0, len(list))
 	for _, c := range list {
-		out = append(out, taskCredentialDTO(c))
+		out = append(out, taskCredentialResponse(c))
 	}
 	writeJSON(w, 200, out)
 }
@@ -64,7 +77,7 @@ func (s *Server) addTaskCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req taskCredentialReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
@@ -85,7 +98,7 @@ func (s *Server) addTaskCredential(w http.ResponseWriter, r *http.Request) {
 	if task, ok := s.m.Task(r.PathValue("id")); ok {
 		task.Notify()
 	}
-	writeJSON(w, 201, taskCredentialDTO(c))
+	writeJSON(w, 201, taskCredentialResponse(c))
 }
 
 func (s *Server) deleteTaskCredential(w http.ResponseWriter, r *http.Request) {
@@ -105,5 +118,5 @@ func (s *Server) deleteTaskCredential(w http.ResponseWriter, r *http.Request) {
 	if task, ok := s.m.Task(r.PathValue("id")); ok {
 		task.Notify()
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }

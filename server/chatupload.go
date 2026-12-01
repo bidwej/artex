@@ -148,7 +148,7 @@ func (s *Server) chatUpload(w http.ResponseWriter, r *http.Request) {
 		abs := filepath.Join(base, "uploads", finalName)
 		out = append(out, chatAttachment{Name: finalName, Path: "uploads/" + finalName, Size: hdr.Size, Abs: abs})
 	}
-	writeJSON(w, 200, map[string]any{"attachments": out})
+	writeJSON(w, 200, responsechatUpload{Attachments: out})
 }
 
 // uniqueUploadPath returns dir/name, or dir/name-1, dir/name-2… when it already exists,

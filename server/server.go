@@ -1155,37 +1155,36 @@ func (s *Server) Handler() http.Handler {
 // reads the version, and sends its token.
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	if !s.sessionOK(extractToken(r)) {
-		writeJSON(w, 200, map[string]any{"ok": true})
+		writeJSON(w, 200, okResponse{OK: true})
 		return
 	}
-	out := map[string]any{"ok": true, "service": "artex", "version": BuildVersion, "build": currentBuildInfo(BuildVersion, BuildCommit)}
+	out := healthResponse{OK: true, Service: "artex", Version: BuildVersion, Build: currentBuildInfo(BuildVersion, BuildCommit)}
 	// The web UI shows a banner on every page for a degraded isolation (isolation.go).
 	if s.isolation.Mode != "" {
-		out["isolation"] = s.isolation
+		out.Isolation = &s.isolation
 	}
 	// Opt-in only (ARTEX_UPDATE_CHECK); off, this returns "" without any request.
 	if latest := updates.newerVersion(r.Context(), time.Now(), BuildVersion); latest != "" {
-		out["latest_version"] = latest
+		out.LatestVersion = latest
 	}
 	writeJSON(w, 200, out)
 }
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{}
-	out["engine_mode"] = "idle"              // spec enum; overridden below when a task is active
-	out["llm_configured"] = s.engine.Ready() // is an LLM provider installed at all
+	out := statsResponse{EngineMode: "idle", LLMConfigured: s.engine.Ready()} // spec enum; both fields are overridden below when a task is active
 	if tr := s.m.Traffic(); tr != nil {
 		c, _ := tr.Count()
-		out["traffic"] = c
-		out["traffic_enabled"] = true
+		out.Traffic = &c
+		enabled := true
+		out.TrafficEnabled = &enabled
 	}
 	if counts, err := s.m.Assets().CountsByType(); err == nil {
 		total := 0
 		for _, n := range counts {
 			total += n
 		}
-		out["assets"] = total
-		out["asset_counts"] = counts
+		out.Assets = &total
+		out.AssetCounts = counts
 	}
 
 	// resolve the task: explicit ?task=<id> binds to that task (so a detail view
@@ -1200,10 +1199,10 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, out) // no task selected: only global fields
 		return
 	}
-	out["llm_configured"] = s.engine.ReadyFor(t)
+	out.LLMConfigured = s.engine.ReadyFor(t)
 
 	st, _ := t.Store.Stats()
-	out["exploration"] = st
+	out.Exploration = st
 
 	// per-task running state + heartbeat (distinct from "LLM configured").
 	intents, _ := t.Store.ListByKind(db.KindIntent, 100000)
@@ -1238,19 +1237,12 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 	case running && activeCalls > 0:
 		engineMode = "exploring"
 	}
-	out["engine_mode"] = engineMode
-
-	out["active_task"] = map[string]any{
-		"id": t.ID, "description": t.Description, "goal": t.Goal,
-		"running":       running,
-		"paused":        paused,
-		"engine_mode":   engineMode,
-		"in_flight":     inFlight,
-		"llm_in_flight": activeCalls,
-		"last_activity": last,
-		"stalled":       stalled,
-		"goals_total":   len(goals),
-		"goals_met":     goalsMet,
+	out.EngineMode = engineMode
+	out.ActiveTask = &activeTaskStatsResponse{
+		ID: t.ID, Description: t.Description, Goal: t.Goal,
+		Running: running, Paused: paused, EngineMode: engineMode,
+		InFlight: inFlight, LLMInFlight: activeCalls, LastActivity: last,
+		Stalled: stalled, GoalsTotal: len(goals), GoalsMet: goalsMet,
 	}
 	writeJSON(w, 200, out)
 }
@@ -1280,7 +1272,7 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 		s.applyTaskMetrics(&dto, t, metrics[t.ExpID])
 		dtos = append(dtos, dto)
 	}
-	writeJSON(w, 200, map[string]any{"tasks": dtos, "active": active})
+	writeJSON(w, 200, responselistTasks{Tasks: dtos, Active: active})
 }
 
 // applyTaskMetrics fills the aggregate DTO fields (tokens, goal progress,
@@ -1333,7 +1325,7 @@ func (s *Server) setActive(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID string `json:"id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -1346,7 +1338,7 @@ func (s *Server) setActive(w http.ResponseWriter, r *http.Request) {
 	if t, ok := s.m.Task(req.ID); ok && !t.lifecycleSnapshot().Queued {
 		s.engine.Run(s.ctx, t)
 	}
-	writeJSON(w, 200, map[string]any{"active": req.ID})
+	writeJSON(w, 200, responsesetActive{Active: req.ID})
 }
 
 // control pauses/resumes a task's autonomous execution (planner + workers);
@@ -1360,7 +1352,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Action string `json:"action"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -1401,7 +1393,7 @@ func (s *Server) controlIntent(w http.ResponseWriter, r *http.Request) {
 		Reason string `json:"reason"` // required for cancel (delete): deletion reason
 		Mode   string `json:"mode"`   // cancel only: soft (default, soft delete) | hard (real delete, cascades away exclusively-owned descendants)
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
@@ -1470,7 +1462,7 @@ func (s *Server) rerunIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("[task] #%s intent #%d reopened (rerun)", t.ID, iid)
-	writeJSON(w, 200, map[string]any{"id": t.ID, "reopened": iid, "queued": queued})
+	writeJSON(w, 200, responsererunIntent{Id: t.ID, Reopened: iid, Queued: queued})
 }
 
 // rerunBlocked batch-reruns every blocked intent of this task (handy for one-click retry of the many blocked
@@ -1521,27 +1513,14 @@ func (s *Server) rerunBlocked(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("[task] #%s batch-reopened %d blocked intents", t.ID, n)
 	}
-	writeJSON(w, 200, map[string]any{"id": t.ID, "reopened": n, "queued": queued})
+	writeJSON(w, 200, responsererunIntent{Id: t.ID, Reopened: n, Queued: queued})
 }
 
 // getLLM returns the current LLM config (key never exposed).
 func (s *Server) getLLM(w http.ResponseWriter, r *http.Request) {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
-	writeJSON(w, 200, map[string]any{
-		"configured":       s.llmOn,
-		"provider":         s.llmCfg.Provider(),
-		"model":            s.llmCfg.Model,
-		"base_url":         s.llmCfg.BaseURL,
-		"proxy":            maskedSecret(s.llmCfg.Proxy),
-		"proxy_set":        s.llmCfg.Proxy != "",
-		"key_set":          s.llmCfg.APIKey != "",
-		"rate_per_second":  s.llmCfg.RatePerSecond,
-		"rate_per_minute":  s.llmCfg.RatePerMinute,
-		"context_window_k": s.llmCfg.ContextWindowK,
-		"thinking_type":    s.llmCfg.ThinkingType,
-		"reasoning_effort": s.llmCfg.ReasoningEffort,
-	})
+	writeJSON(w, 200, responsegetLLM{Configured: s.llmOn, Provider: s.llmCfg.Provider(), Model: s.llmCfg.Model, BaseUrl: s.llmCfg.BaseURL, Proxy: maskedSecret(s.llmCfg.Proxy), ProxySet: s.llmCfg.Proxy != "", KeySet: s.llmCfg.APIKey != "", RatePerSecond: s.llmCfg.RatePerSecond, RatePerMinute: s.llmCfg.RatePerMinute, ContextWindowK: s.llmCfg.ContextWindowK, ThinkingType: s.llmCfg.ThinkingType, ReasoningEffort: s.llmCfg.ReasoningEffort})
 }
 
 // setLLM configures the LLM at runtime. A blank api_key keeps the existing key.
@@ -1559,7 +1538,7 @@ func (s *Server) setLLM(w http.ResponseWriter, r *http.Request) {
 		ReasoningEffort string  `json:"reasoning_effort"`
 		CustomHeaders   string  `json:"custom_headers"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -1637,7 +1616,7 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		// "max_completion_tokens" = the newer key. Omitted (nil) = the stored profile's choice.
 		MaxTokensField *string `json:"max_tokens_field"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -1774,7 +1753,7 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 			if withheld {
 				msg = "no API key provided: the saved key is only sent through its saved endpoint and proxy; enter the key to test a different base URL, provider, or proxy"
 			}
-			writeJSON(w, 200, map[string]any{"ok": false, "error": msg})
+			writeJSON(w, 200, responsetestLLM1{Ok: false, Error: msg})
 			return
 		}
 	}
@@ -1788,7 +1767,7 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	var proxyURL *url.URL
 	if p := strings.TrimSpace(cfg.Proxy); p != "" {
 		if proxyURL, err = guard.validateURL(r.Context(), p, "proxy"); err != nil {
-			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			writeJSON(w, 200, responsetestLLM1{Ok: false, Error: err.Error()})
 			return
 		}
 	}
@@ -1796,7 +1775,7 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		guard.allowDefaultOllama()
 	} else if strings.TrimSpace(cfg.BaseURL) != "" {
 		if _, err := guard.validateURL(r.Context(), cfg.BaseURL, "endpoint"); err != nil {
-			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			writeJSON(w, 200, responsetestLLM1{Ok: false, Error: err.Error()})
 			return
 		}
 	}
@@ -1809,13 +1788,11 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	// is a runtime concern.
 	lat, reply, err := agent.TestConnection(r.Context(), cfg)
 	if err != nil {
-		writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+		writeJSON(w, 200, responsetestLLM1{Ok: false, Error: err.Error()})
 		return
 	}
 	// Return the model's actual reply so a "passed" test has evidence: you can see it really spoke, not just an HTTP 200.
-	writeJSON(w, 200, map[string]any{
-		"ok": true, "latency_ms": lat.Milliseconds(), "model": cfg.Model, "reply": truncateReply(reply),
-	})
+	writeJSON(w, 200, responsetestLLM5{Ok: true, LatencyMs: lat.Milliseconds(), Model: cfg.Model, Reply: truncateReply(reply)})
 }
 
 // sameLLMEndpoint reports whether two provider/base URL pairs resolve to the same
@@ -1872,7 +1849,7 @@ type taskCredentialReq struct {
 
 func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	var req createTaskReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
@@ -1997,7 +1974,7 @@ func (s *Server) updateTaskLLMProfiles(w http.ResponseWriter, r *http.Request) {
 		ActiveLLMProfileID *int64  `json:"active_llm_profile_id"`
 		LLMRotate          *bool   `json:"llm_rotate"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
@@ -2021,15 +1998,15 @@ func (s *Server) updateTaskLLMProfiles(w http.ResponseWriter, r *http.Request) {
 	t.Notify()
 	go s.reconcileConcurrency()
 	llmState := t.llmStateSnapshot()
-	result := map[string]any{
-		"id": t.ID, "llm_profile_ids": llmState.ProfileIDs,
-		"llm_rotate":            llmState.Rotate,
-		"active_llm_profile_id": llmState.ActiveID,
-		"llm_failover_state":    llmState.FailoverState, "reopened_intents": reopened,
+	result := taskLLMProfileUpdateResponse{
+		ID: t.ID, LLMProfileIDs: llmState.ProfileIDs,
+		LLMRotate: llmState.Rotate, ActiveLLMProfileID: llmState.ActiveID,
+		LLMFailoverState: llmState.FailoverState, ReopenedIntents: reopened,
 	}
 	if !sameOptionalID(before.ActiveID, llmState.ActiveID) {
 		event := s.emitManualTaskLLMSwitch(t, before.ActiveID, llmState.ActiveID)
-		result["switch_event"] = activityDTO(event)
+		dto := activityDTO(event)
+		result.SwitchEvent = &dto
 	}
 	writeJSON(w, 200, result)
 }
@@ -2298,7 +2275,7 @@ func (s *Server) taskAssetRefs(w http.ResponseWriter, r *http.Request) {
 			findings = append(findings, dto)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"intents": intents, "facts": facts, "findings": findings})
+	writeJSON(w, 200, responsetaskAssetRefs{Intents: intents, Facts: facts, Findings: findings})
 }
 
 // taskScopeList returns a task's scope rows (coverage denominator sources).
@@ -2319,7 +2296,7 @@ func (s *Server) taskScopeList(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"scope": rows})
+	writeJSON(w, 200, responsetaskScopeList{Scope: rows})
 }
 
 func (s *Server) taskScopeAdd(w http.ResponseWriter, r *http.Request) {
@@ -2338,7 +2315,7 @@ func (s *Server) taskScopeAdd(w http.ResponseWriter, r *http.Request) {
 		Value  string `json:"value"`
 		Reason string `json:"reason"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &body); err != nil {
 		writeErr(w, 400, "invalid JSON")
 		return
 	}
@@ -2377,7 +2354,7 @@ func (s *Server) taskScopeDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "scope row not found")
 		return
 	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }
 
 func (s *Server) frontier(w http.ResponseWriter, r *http.Request) {
@@ -2421,7 +2398,7 @@ func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
 		for _, f := range fs {
 			out = append(out, findingFromDB(f, assets))
 		}
-		writeJSON(w, 200, map[string]any{"items": out, "total": total, "page": page, "page_size": limit})
+		writeJSON(w, 200, responsefindings{Items: out, Total: total, Page: page, PageSize: limit})
 		return
 	}
 	t := s.m.ResolveTask(taskParam)
@@ -2715,7 +2692,7 @@ func (s *Server) findingLineage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "finding not found")
 		return
 	}
-	empty := map[string]any{"nodes": []any{}, "edges": []any{}}
+	empty := taskLineageResponse{Nodes: []TaskNodeDTO{}, Edges: []EdgeDTO{}}
 	if f.NodeID == nil || f.TaskID == nil {
 		writeJSON(w, 200, empty)
 		return
@@ -2730,7 +2707,7 @@ func (s *Server) findingLineage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"nodes": taskNodeDTOs(nodes), "edges": edgeDTOs(edges)})
+	writeJSON(w, 200, responsefindingLineage{Nodes: taskNodeDTOs(nodes), Edges: edgeDTOs(edges)})
 }
 
 // patchFinding partially updates a finding: any subset of {status, severity}.
@@ -2750,7 +2727,7 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 		Name        *string `json:"name"`
 		VulnClass   *string `json:"vulnclass"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &body); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
@@ -2857,7 +2834,7 @@ func (s *Server) bulkPatchFindingStatus(w http.ResponseWriter, r *http.Request) 
 		IDs    []int64 `json:"ids"`
 		Status string  `json:"status"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &body); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
@@ -2884,7 +2861,7 @@ func (s *Server) bulkPatchFindingStatus(w http.ResponseWriter, r *http.Request) 
 			missing++
 		}
 	}
-	writeJSON(w, 200, map[string]any{"updated": updated, "missing": missing, "results": results})
+	writeJSON(w, 200, responsebulkPatchFindingStatus{Updated: updated, Missing: missing, Results: results})
 }
 
 // normalizeFindingIDs drops non-positive and duplicate ids, then caps the list.
@@ -2912,7 +2889,7 @@ func (s *Server) bulkPatchFindingReportState(w http.ResponseWriter, r *http.Requ
 		IDs         []int64 `json:"ids"`
 		ReportState string  `json:"report_state"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &body); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
@@ -2939,7 +2916,7 @@ func (s *Server) bulkPatchFindingReportState(w http.ResponseWriter, r *http.Requ
 			missing++
 		}
 	}
-	writeJSON(w, 200, map[string]any{"updated": updated, "missing": missing, "results": results})
+	writeJSON(w, 200, responsebulkPatchFindingReportState{Updated: updated, Missing: missing, Results: results})
 }
 
 // deleteFinding removes a finding (findings row + originating exploration node).
@@ -2959,7 +2936,7 @@ func (s *Server) deleteFinding(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "finding not found")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": true, "id": id})
+	writeJSON(w, 200, responsedeleteFinding{Deleted: true, Id: id})
 }
 
 func (s *Server) intents(w http.ResponseWriter, r *http.Request) {
@@ -3013,7 +2990,7 @@ func (s *Server) intents(w http.ResponseWriter, r *http.Request) {
 		in = in[:limit]
 		hasMore = true
 	}
-	writeJSON(w, 200, map[string]any{"items": taskNodeDTOs(in), "has_more": hasMore})
+	writeJSON(w, 200, responseintents{Items: taskNodeDTOs(in), HasMore: hasMore})
 }
 
 func inheritedIntentResult(state string) bool {
@@ -3090,7 +3067,7 @@ func taskIntentHistoryPage(store *db.ExplorationStore, before int64, limit int, 
 func (s *Server) explorationGraph(w http.ResponseWriter, r *http.Request) {
 	t := s.m.ResolveTask(r.URL.Query().Get("task"))
 	if t == nil {
-		writeJSON(w, 200, map[string]any{"nodes": []any{}, "edges": []any{}})
+		writeJSON(w, 200, responsefindingLineage{Nodes: []TaskNodeDTO{}, Edges: []EdgeDTO{}})
 		return
 	}
 	nodes, err := t.Store.Nodes(2000)
@@ -3123,7 +3100,7 @@ func (s *Server) explorationGraph(w http.ResponseWriter, r *http.Request) {
 		nodes = append(nodes, sourceNodes...)
 		edges = append(edges, sourceEdges...)
 	}
-	writeJSON(w, 200, map[string]any{"nodes": taskNodeDTOs(nodes), "edges": edgeDTOs(edges)})
+	writeJSON(w, 200, responsefindingLineage{Nodes: taskNodeDTOs(nodes), Edges: edgeDTOs(edges)})
 }
 
 // explorationNodes serves the broadcast board: this task's own exploration nodes as a
@@ -3139,10 +3116,7 @@ func (s *Server) explorationNodes(w http.ResponseWriter, r *http.Request) {
 	size := atoiDefault(q.Get("size"), 20)
 	t := s.m.ResolveTask(q.Get("task"))
 	if t == nil {
-		writeJSON(w, 200, map[string]any{
-			"items": []any{}, "total": 0, "page": page, "size": size,
-			"edges": []any{}, "refs": map[string]any{},
-		})
+		writeJSON(w, 200, responseexplorationNodes1{Items: []TaskNodeDTO{}, Total: 0, Page: page, Size: size, Edges: []EdgeDTO{}, Refs: map[string]TaskNodeDTO{}})
 		return
 	}
 	filter := db.NodeFilter{
@@ -3189,15 +3163,7 @@ func (s *Server) explorationNodes(w http.ResponseWriter, r *http.Request) {
 	for _, n := range neighbours {
 		refs[i64s(n.ID)] = taskNodeDTO(n)
 	}
-	writeJSON(w, 200, map[string]any{
-		"items":  taskNodeDTOs(nodes),
-		"total":  total,
-		"page":   page,
-		"size":   size,
-		"edges":  edgeDTOs(edges),
-		"refs":   refs,
-		"assets": s.nodeAnchoredAssets(t, append(ids, neighbourIDs...)),
-	})
+	writeJSON(w, 200, responseexplorationNodes2{Items: taskNodeDTOs(nodes), Total: total, Page: page, Size: size, Edges: edgeDTOs(edges), Refs: refs, Assets: s.nodeAnchoredAssets(t, append(ids, neighbourIDs...))})
 }
 
 // nodeAnchoredAssets resolves the exploration_anchors of the given nodes into
@@ -3239,7 +3205,7 @@ func csvValues(s string) []string {
 func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 	t := s.m.ResolveTask(r.URL.Query().Get("task"))
 	if t == nil {
-		writeJSON(w, 200, map[string]any{"items": []any{}, "cursor": 0})
+		writeJSON(w, 200, responseactivity1{Items: []ActivityDTO{}, Cursor: 0})
 		return
 	}
 	since := int64(atoiDefault(r.URL.Query().Get("since"), 0))
@@ -3265,7 +3231,7 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": activityDTOs(items), "cursor": cursor})
+	writeJSON(w, 200, responseactivity2{Items: activityDTOs(items), Cursor: cursor})
 }
 
 // parseActivitySession maps a stable session key (main | plan | intent:<ID>) to a
@@ -3395,12 +3361,7 @@ func (s *Server) activityHistory(w http.ResponseWriter, r *http.Request) {
 	if len(items) > 0 {
 		earliest = items[0].ID
 	}
-	writeJSON(w, 200, map[string]any{
-		"items":           activityDTOs(items),
-		"snapshot_cursor": snapshot,
-		"earliest_cursor": earliest,
-		"has_more":        hasMore,
-	})
+	writeJSON(w, 200, responseactivityHistory{Items: activityDTOs(items), SnapshotCursor: snapshot, EarliestCursor: earliest, HasMore: hasMore})
 }
 
 // tokenStats returns per-worker token usage (input/output/cache read/write) for a
@@ -3408,11 +3369,7 @@ func (s *Server) activityHistory(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tokenStats(w http.ResponseWriter, r *http.Request) {
 	t := s.m.ResolveTask(r.URL.Query().Get("task"))
 	if t == nil {
-		writeJSON(w, 200, map[string]any{
-			"workers":  []db.TokenUsage{},
-			"sessions": []db.SessionTokenUsage{},
-			"total":    tokenTotalDTO(db.TokenUsage{}),
-		})
+		writeJSON(w, 200, responsetokenStats1{Workers: []db.TokenUsage{}, Sessions: []db.SessionTokenUsage{}, Total: tokenTotalDTO(db.TokenUsage{})})
 		return
 	}
 	stats, err := t.Store.TokenStatsByWorker()
@@ -3430,7 +3387,7 @@ func (s *Server) tokenStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"workers": stats, "sessions": sessions, "total": tokenTotalDTO(total)})
+	writeJSON(w, 200, responsetokenStats1{Workers: stats, Sessions: sessions, Total: tokenTotalDTO(total)})
 }
 
 // tokenDailyStats returns global token consumption aggregated by calendar day
@@ -3477,7 +3434,7 @@ func (s *Server) getLogs(w http.ResponseWriter, r *http.Request) {
 	since := int64(atoiDefault(r.URL.Query().Get("since"), 0))
 	limit := atoiDefault(r.URL.Query().Get("limit"), 500)
 	lines, cursor := logSink.recent(since, limit)
-	writeJSON(w, 200, map[string]any{"items": lines, "cursor": cursor})
+	writeJSON(w, 200, responsegetLogs{Items: lines, Cursor: cursor})
 }
 
 // getLogsHistory returns older log lines from the DB (before a given db_id).
@@ -3485,7 +3442,7 @@ func (s *Server) getLogs(w http.ResponseWriter, r *http.Request) {
 // Returns {items:[LogLine], has_more: bool}.
 func (s *Server) getLogsHistory(w http.ResponseWriter, r *http.Request) {
 	if s.m.pg == nil {
-		writeJSON(w, 200, map[string]any{"items": []any{}, "has_more": false})
+		writeJSON(w, 200, responsegetLogsHistory1{Items: []LogLine{}, HasMore: false})
 		return
 	}
 	before := int64(atoiDefault(r.URL.Query().Get("before"), 0))
@@ -3517,7 +3474,7 @@ func (s *Server) getLogsHistory(w http.ResponseWriter, r *http.Request) {
 			Text:  maskURLCredentials(r.Text), // rows written before the sink masked them
 		})
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "has_more": len(rows) == limit})
+	writeJSON(w, 200, responsegetLogsHistory1{Items: items, HasMore: len(rows) == limit})
 }
 
 // streamLogs is the live SSE tail of the backend log: replays history after
@@ -3706,7 +3663,7 @@ func (s *Server) activityDetail(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"detail": d})
+	writeJSON(w, 200, responseactivityDetail{Detail: d})
 }
 
 // taskActivityDetail keeps the legacy local-task behavior (including thinking
@@ -3720,7 +3677,7 @@ func taskActivityDetail(t *Task, seq int64) (string, error) {
 func (s *Server) getTraffic(w http.ResponseWriter, r *http.Request) {
 	tr := s.m.Traffic()
 	if tr == nil {
-		writeJSON(w, 200, map[string]any{"enabled": false, "exchanges": []any{}, "rewrite": traffic.RewriteStats{}})
+		writeJSON(w, 200, responsegetTraffic1{Enabled: false, Exchanges: []TrafficExchangeDTO{}, Rewrite: traffic.RewriteStats{}})
 		return
 	}
 	q := r.URL.Query()
@@ -3738,16 +3695,7 @@ func (s *Server) getTraffic(w http.ResponseWriter, r *http.Request) {
 	pq.MatchNone = q.Get("company") != "" && len(hosts) == 0 // a company owning no host matches nothing
 	ex, matched, _ := tr.Page(pq, page, size)
 	count, _ := tr.Count() // global total, for the stat card
-	writeJSON(w, 200, map[string]any{
-		"enabled":   s.m.TrafficEnabled(), // reflect the capture toggle
-		"proxy":     s.m.ProxyAddr(),
-		"count":     count,   // total recorded (unfiltered)
-		"total":     matched, // rows matching the current filter (for pagination)
-		"page":      page,
-		"size":      size,
-		"exchanges": trafficDTOs(ex),
-		"rewrite":   tr.RewriteStats(),
-	})
+	writeJSON(w, 200, responsegetTraffic2{Enabled: s.m.TrafficEnabled(), Proxy: s.m.ProxyAddr(), Count: count, Total: matched, Page: page, Size: size, Exchanges: trafficDTOs(ex), Rewrite: tr.RewriteStats()})
 }
 
 // getTrafficHosts returns distinct recorded hosts with counts, for the page's
@@ -3755,7 +3703,7 @@ func (s *Server) getTraffic(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getTrafficHosts(w http.ResponseWriter, r *http.Request) {
 	tr := s.m.Traffic()
 	if tr == nil {
-		writeJSON(w, 200, map[string]any{"hosts": []any{}})
+		writeJSON(w, 200, responsegetTrafficHosts1{Hosts: []traffic.HostCount{}})
 		return
 	}
 	hosts, err := tr.Hosts()
@@ -3763,7 +3711,7 @@ func (s *Server) getTrafficHosts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"hosts": hosts})
+	writeJSON(w, 200, responsegetTrafficHosts1{Hosts: hosts})
 }
 
 // deleteTraffic removes recorded traffic for every host containing the query's
@@ -3787,7 +3735,7 @@ func (s *Server) deleteTraffic(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": n})
+	writeJSON(w, 200, deleteCountResponse{Deleted: n})
 }
 
 // deleteTrafficHosts removes traffic for a set of EXACT hosts (JSON body
@@ -3803,7 +3751,7 @@ func (s *Server) deleteTrafficHosts(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Hosts []string `json:"hosts"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, "invalid body")
 		return
 	}
@@ -3822,7 +3770,7 @@ func (s *Server) deleteTrafficHosts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": n})
+	writeJSON(w, 200, deleteCountResponse{Deleted: n})
 }
 
 // deleteAllTraffic purges every recorded exchange, then compacts the index so
@@ -3841,7 +3789,7 @@ func (s *Server) deleteAllTraffic(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": n, "reclaimed": reclaimed})
+	writeJSON(w, 200, responsedeleteAllTraffic{Deleted: n, Reclaimed: reclaimed})
 }
 
 // getTrafficExchange returns the full raw request/response of one exchange,
@@ -3871,9 +3819,9 @@ func (s *Server) getTrafficExchange(w http.ResponseWriter, r *http.Request) {
 	// The bodies alone do not say which exchange they belong to or when it was
 	// captured; the benchmark's R2 check needs both to credit a finding that
 	// references this exchange.
-	out := map[string]any{"req": req, "resp": resp, "stream_count": count, "stream_kind": kind}
+	out := trafficExchangeResponse{Request: req, Response: resp, StreamCount: count, StreamKind: kind}
 	if meta, merr := tr.Meta(id); merr == nil {
-		out["id"], out["ts"] = meta.ID, meta.TS
+		out.ID, out.Timestamp = meta.ID, meta.TS
 	} else {
 		log.Printf("[traffic] metadata for %s: %v", id, merr)
 	}
@@ -3937,7 +3885,7 @@ func (s *Server) replayTraffic(w http.ResponseWriter, r *http.Request) {
 		BodyBase64 bool                   `json:"body_base64"`
 		ApplyRules bool                   `json:"apply_rules"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &body); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeErr(w, 413, "replay request too large")
@@ -3978,10 +3926,7 @@ func (s *Server) replayTraffic(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 502, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{
-		"status": res.Status, "headers": res.Headers, "raw": res.Raw, "duration_ms": res.DurationMS,
-		"truncated": res.Truncated, "recorded": res.Recorded,
-	})
+	writeJSON(w, 200, responsereplayTraffic{Status: res.Status, Headers: res.Headers, Raw: res.Raw, DurationMs: res.DurationMS, Truncated: res.Truncated, Recorded: res.Recorded})
 }
 
 // getTrafficBlob streams one oversized body by its sha256. Bodies past the inline
@@ -4020,7 +3965,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.settingsPayload())
 }
 
-func (s *Server) settingsPayload() map[string]any {
+func (s *Server) settingsPayload() settingsResponse {
 	on, backend, braveKey, tavilyKey, keenableKey, proxy := s.m.WebSearch()
 	pyStored, _, _ := s.m.pg.GetSetting(settingPythonInterp)
 	concOn, concLimit := s.m.ConcurrencyLimit()
@@ -4028,45 +3973,45 @@ func (s *Server) settingsPayload() map[string]any {
 		concLimit = defaultConcurrencyLimit // when off, still echo a sane default to the UI
 	}
 	limits := notifyLimits(s.m.pg)
-	return map[string]any{
-		"traffic_capture":          s.m.TrafficEnabled(),
-		"agent_traffic_binding":    s.m.pg.GetBool(settingAgentTrafficBinding, false),
-		"triage_profile_id":        s.triageProfileID(),
-		"triage_min_confidence":    s.triageMinConfidence(),
-		"llm_record":               s.m.LLMRecordEnabled(),
-		"web_search_enabled":       on,
-		"web_search_backend":       backend,
-		"brave_key_set":            strings.TrimSpace(braveKey) != "",
-		"tavily_key_set":           strings.TrimSpace(tavilyKey) != "",
-		"keenable_key_set":         strings.TrimSpace(keenableKey) != "",
-		"web_search_proxy":         maskedSecret(proxy), // proxies may carry user:pass: masked when set, "" = direct
-		"web_search_proxy_set":     proxy != "",
-		"global_proxy":             maskedSecret(s.m.GlobalProxy()), // global egress proxy, masked when set, "" = direct
-		"global_proxy_set":         s.m.GlobalProxy() != "",
-		"python_interpreter":       strings.TrimSpace(pyStored), // user/auto-set value (empty = use runtime detection)
-		"workers":                  s.m.Workers(),               // number of concurrent worker agents (default 3); applies to tasks started afterwards
-		"task_concurrency_enabled": concOn,                      // task concurrency cap switch (default off)
-		"task_concurrency_limit":   concLimit,                   // max simultaneously running tasks (default 5 when enabled)
+	return settingsResponse{
+		TrafficCapture:         s.m.TrafficEnabled(),
+		AgentTrafficBinding:    s.m.pg.GetBool(settingAgentTrafficBinding, false),
+		TriageProfileID:        s.triageProfileID(),
+		TriageMinConfidence:    s.triageMinConfidence(),
+		LLMRecord:              s.m.LLMRecordEnabled(),
+		WebSearchEnabled:       on,
+		WebSearchBackend:       backend,
+		BraveKeySet:            strings.TrimSpace(braveKey) != "",
+		TavilyKeySet:           strings.TrimSpace(tavilyKey) != "",
+		KeenableKeySet:         strings.TrimSpace(keenableKey) != "",
+		WebSearchProxy:         maskedSecret(proxy), // proxies may carry user:pass: masked when set, "" = direct
+		WebSearchProxySet:      proxy != "",
+		GlobalProxy:            maskedSecret(s.m.GlobalProxy()), // global egress proxy, masked when set, "" = direct
+		GlobalProxySet:         s.m.GlobalProxy() != "",
+		PythonInterpreter:      strings.TrimSpace(pyStored), // user/auto-set value (empty = use runtime detection)
+		Workers:                s.m.Workers(),
+		TaskConcurrencyEnabled: concOn,
+		TaskConcurrencyLimit:   concLimit,
 		// LLM failover pool. Default off; when on, agents on the global active profile automatically
 		// switch to the next profile when the current one is unavailable. bind_fallback only matters when the pool is on (default off).
-		"llm_pool_enabled":       s.m.LLMPoolEnabled(),
-		"llm_pool_bind_fallback": s.m.LLMPoolBindFallback(),
+		LLMPoolEnabled:      s.m.LLMPoolEnabled(),
+		LLMPoolBindFallback: s.m.LLMPoolBindFallback(),
 		// operation-constraint injection scope (default both on): splices this task's allow/deny constraints into the matching agents' system prompts.
-		"constraints_inject_planner": s.constraintInjectPlanner(),
-		"constraints_inject_worker":  s.constraintInjectWorker(),
+		ConstraintsInjectPlanner: s.constraintInjectPlanner(),
+		ConstraintsInjectWorker:  s.constraintInjectWorker(),
 		// Experimental: noa model-driven context compaction (default off). When on, noa takes over context
 		// compaction for the platform's four agent kinds, replacing built-in compaction; read once per run, applies to runs started afterwards.
-		"noa_compaction": s.m.NoaCompactionEnabled(),
+		NoaCompaction: s.m.NoaCompactionEnabled(),
 		// Vulnerability IM push global settings. Channels are standalone resources managed via /api/notify/*;
 		// only the three items that "apply to all channels" live here.
-		"notify_enabled":             s.m.pg.GetBool(settingNotifyEnabled, true),
-		"notify_public_base_url":     notifyPublicBaseURL(s.m.pg),
-		"notify_digest_interval_min": notifyDigestIntervalMin(s.m.pg),
+		NotifyEnabled:           s.m.pg.GetBool(settingNotifyEnabled, true),
+		NotifyPublicBaseURL:     notifyPublicBaseURL(s.m.pg),
+		NotifyDigestIntervalMin: notifyDigestIntervalMin(s.m.pg),
 		// Render limits of IM messages; 0 = no truncation.
-		"notify_summary_max_runes": limits.SummaryRunes,
-		"notify_assets_max_shown":  limits.AssetsShown,
+		NotifySummaryMaxRunes: limits.SummaryRunes,
+		NotifyAssetsMaxShown:  limits.AssetsShown,
 		// Effective target noise profile (off by default): the stored setting, else ARTEX_NOISE_PROFILE.
-		"noise_profile": egress.CurrentProfile().Name,
+		NoiseProfile: egress.CurrentProfile().Name,
 	}
 }
 
@@ -4101,7 +4046,7 @@ func (s *Server) pgDetectPython(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"python_interpreter": p})
+	writeJSON(w, 200, responsepgDetectPython{PythonInterpreter: p})
 }
 
 // putSettings applies a settings change. Toggling traffic_capture rebuilds the
@@ -4155,7 +4100,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		// Target noise profile: off|quiet|balanced|aggressive; null = unchanged. Applies to the next request, no agent rebuild.
 		NoiseProfile *string `json:"noise_profile"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -4403,7 +4348,7 @@ func (s *Server) testWebSearch(w http.ResponseWriter, r *http.Request) {
 		KeenableKey string `json:"keenable_search_api_key"`
 	}
 	// Empty body is fine — fall back entirely to the saved config below.
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil && err != io.EOF {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -4448,14 +4393,14 @@ func (s *Server) testWebSearch(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	results, err := actool.WebSearchProbe(ctx, cfg, probeQuery, 3)
 	if err != nil {
-		writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error(), "backend": backend})
+		writeJSON(w, 200, responsetestWebSearch1{Ok: false, Error: err.Error(), Backend: backend})
 		return
 	}
 	if len(results) == 0 {
-		writeJSON(w, 200, map[string]any{"ok": false, "error": "search returned 0 results (possibly rate-limited or the proxy is unreachable)", "backend": backend})
+		writeJSON(w, 200, responsetestWebSearch1{Ok: false, Error: "search returned 0 results (possibly rate-limited or the proxy is unreachable)", Backend: backend})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "count": len(results), "backend": backend})
+	writeJSON(w, 200, responsetestWebSearch3{Ok: true, Count: len(results), Backend: backend})
 }
 
 // mainSessions lists the task's main-agent conversation segments (newest-first) and
@@ -4475,7 +4420,7 @@ func (s *Server) mainSessions(w http.ResponseWriter, r *http.Request) {
 	if len(list) > 0 {
 		current = list[0].Seq // newest-first
 	}
-	writeJSON(w, 200, map[string]any{"sessions": list, "current": current})
+	writeJSON(w, 200, responsemainSessions{Sessions: list, Current: current})
 }
 
 // newMainSession starts a fresh main-agent conversation segment. Only the segment
@@ -4496,7 +4441,7 @@ func (s *Server) newMainSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"seq": m.Seq, "created_at": rfc3339(m.CreatedAt), "current": m.Seq})
+	writeJSON(w, 200, responsenewMainSession{Seq: m.Seq, CreatedAt: rfc3339(m.CreatedAt), Current: m.Seq})
 }
 
 func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
@@ -4516,7 +4461,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		Attachments []chatAttachment `json:"attachments,omitempty"` // files uploaded via method 1 (paths relative to the task work dir)
 		Seg         *int             `json:"seg,omitempty"`         // target main-session segment; omitted = newest segment
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -4530,10 +4475,10 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if mode == "llm" {
-		writeJSON(w, 202, map[string]any{"status": "accepted", "mode": "llm"})
+		writeJSON(w, 202, responsechat1{Status: "accepted", Mode: "llm"})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"reply": reply, "mode": "rule"})
+	writeJSON(w, 200, responsechat2{Reply: reply, Mode: "rule"})
 }
 
 // taskChatTurn is one human message to a task's main agent, from the web chat
@@ -4694,7 +4639,7 @@ func (s *Server) taskChatStatus(w http.ResponseWriter, r *http.Request) {
 	s.chatMu.Lock()
 	running := s.chatBusy[t.ID]
 	s.chatMu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]bool{"running": running})
+	writeJSON(w, http.StatusOK, chatStatusResponse{Running: running})
 }
 
 // stopChat aborts the in-flight main-agent turn for a task (manual stop button).
@@ -4707,10 +4652,10 @@ func (s *Server) stopChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.cancelTaskChat(t.ID, agent.AbortChatStoppedByUser) {
-		writeJSON(w, 200, map[string]any{"status": "idle"})
+		writeJSON(w, 200, statusResponse{Status: "idle"})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"status": "stopping"})
+	writeJSON(w, 200, statusResponse{Status: "stopping"})
 }
 
 // fallbackChat is the no-LLM human-steering handler: simple commands + situation summary.
@@ -4792,12 +4737,12 @@ func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, []any{})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"entries": t.Guard.Audit(), "attributions": t.Guard.Attributions()})
+	writeJSON(w, 200, responsegetAudit{Entries: t.Guard.Audit(), Attributions: t.Guard.Attributions()})
 }
 
 // gc is a no-op stub (GC not yet implemented in the new asset store).
 func (s *Server) gc(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"removed": 0})
+	writeJSON(w, 200, responsegc{Removed: 0})
 }
 
 // --- utils ---
@@ -4836,7 +4781,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]any{"error": msg})
+	writeJSON(w, code, apiErrorResponse{Error: msg})
 }
 
 func atoiDefault(s string, d int) int {
@@ -4858,7 +4803,7 @@ func (s *Server) extendTaskHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Seconds int `json:"seconds"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -4902,11 +4847,5 @@ func (s *Server) extendTaskHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	t.Notify()
-	writeJSON(w, 200, map[string]any{
-		"id":                id,
-		"added_seconds":     req.Seconds,
-		"timeout_seconds":   newTimeout,
-		"deadline_at":       dlUnix,
-		"remaining_seconds": remS,
-	})
+	writeJSON(w, 200, responseextendTaskHandler{Id: id, AddedSeconds: req.Seconds, TimeoutSeconds: newTimeout, DeadlineAt: dlUnix, RemainingSeconds: remS})
 }

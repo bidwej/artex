@@ -188,10 +188,7 @@ func (s *Server) tamperListHooks(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		hooks = append(hooks, s.m.tamperHookDTO(row))
 	}
-	writeJSON(w, 200, map[string]any{
-		"hooks":          hooks,
-		"enabled_by_env": traffic.TamperHooksEnabledFromEnv(),
-	})
+	writeJSON(w, 200, responsetamperListHooks{Hooks: hooks, EnabledByEnv: traffic.TamperHooksEnabledFromEnv()})
 }
 
 func (s *Server) tamperCreateHook(w http.ResponseWriter, r *http.Request) {
@@ -278,7 +275,7 @@ func (s *Server) tamperDeleteHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.m.reloadTamperHooks()
-	writeJSON(w, 200, map[string]any{"deleted": true})
+	writeJSON(w, 200, deletedResponse{Deleted: true})
 }
 
 func (s *Server) tamperToggleHook(w http.ResponseWriter, r *http.Request) {
@@ -340,7 +337,7 @@ func (s *Server) tamperListHookVersions(w http.ResponseWriter, r *http.Request) 
 			SourceSHA256: v.SourceSHA256, Note: v.Note, CreatedAt: v.CreatedAt,
 		})
 	}
-	writeJSON(w, 200, map[string]any{"versions": out})
+	writeJSON(w, 200, responsetamperListHookVersions{Versions: out})
 }
 
 func (s *Server) tamperRollbackHook(w http.ResponseWriter, r *http.Request) {
@@ -439,19 +436,5 @@ func (s *Server) tamperDryRunHook(w http.ResponseWriter, r *http.Request) {
 		tamperHookWriteErr(w, tamperHookInvalid(err))
 		return
 	}
-	writeJSON(w, 200, map[string]any{
-		"changed": res.Changed,
-		"request": map[string]any{
-			"method":  res.Request.Method,
-			"url":     res.Request.URL.String(),
-			"headers": res.Request.Header,
-			"body":    string(res.Request.Body),
-		},
-		"response": map[string]any{
-			"status":  res.Response.Status,
-			"headers": res.Response.Header,
-			"body":    string(res.Response.Body),
-		},
-		"lines": res.Lines,
-	})
+	writeJSON(w, 200, responsetamperDryRunHook{Changed: res.Changed, Request: responsetamperDryRunHookField2{Method: res.Request.Method, Url: res.Request.URL.String(), Headers: res.Request.Header, Body: string(res.Request.Body)}, Response: responsetamperDryRunHookField3{Status: res.Response.Status, Headers: res.Response.Header, Body: string(res.Response.Body)}, Lines: res.Lines})
 }

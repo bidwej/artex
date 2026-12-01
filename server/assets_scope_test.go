@@ -36,6 +36,21 @@ func TestCompanyScopeInputsAcceptStructuredAndLegacyRules(t *testing.T) {
 	}
 }
 
+func TestCompanyScopeInputsRejectUnknownFieldsAndInvalidShapes(t *testing.T) {
+	for _, input := range []string{
+		`[{"kind":"domain","value":"example.com","unexpected":true}]`,
+		`[null]`,
+		`[42]`,
+	} {
+		t.Run(input, func(t *testing.T) {
+			var inputs companyScopeInputs
+			if err := json.Unmarshal([]byte(input), &inputs); err == nil {
+				t.Fatalf("accepted invalid scope input %s", input)
+			}
+		})
+	}
+}
+
 func TestCreateCompanyRejectsNormalizedDuplicateWithoutChangingScope(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {

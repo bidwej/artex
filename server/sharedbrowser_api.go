@@ -50,7 +50,7 @@ func (s *Server) browserStart(w http.ResponseWriter, r *http.Request) {
 			TaskID    int64  `json:"task_id"`
 			SessionID string `json:"session_id"`
 		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err == nil {
+		if err := decodeStrictJSON(json.NewDecoder(io.LimitReader(r.Body, 4096)), &req); err == nil {
 			switch {
 			case req.TaskID > 0:
 				scope = fmt.Sprintf("task-%d", req.TaskID)
@@ -88,7 +88,7 @@ func (s *Server) browserControl(w http.ResponseWriter, r *http.Request) {
 		Action string `json:"action"`
 		Target string `json:"target"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, "invalid JSON")
 		return
 	}
@@ -123,7 +123,7 @@ func (s *Server) browserInput(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Events []sbInput `json:"events"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, "invalid JSON")
 		return
 	}

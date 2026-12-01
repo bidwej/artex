@@ -205,7 +205,7 @@ func (s *Server) rewriteListRules(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		rules = append(rules, s.m.rewriteRuleDTO(row))
 	}
-	writeJSON(w, 200, map[string]any{"rules": rules})
+	writeJSON(w, 200, responserewriteListRules{Rules: rules})
 }
 
 // rewriteCreateRule creates a rule disabled, whatever the request says: a rule
@@ -292,7 +292,7 @@ func (s *Server) rewriteDeleteRule(w http.ResponseWriter, r *http.Request) {
 	}
 	s.m.rewriteErrors.Forget(id)
 	s.m.reloadRewriteRules()
-	writeJSON(w, 200, map[string]any{"deleted": id})
+	writeJSON(w, 200, deleteCountResponse{Deleted: id})
 }
 
 func (s *Server) rewriteToggleRule(w http.ResponseWriter, r *http.Request) {
@@ -333,5 +333,5 @@ func (s *Server) rewriteToggleRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.m.reloadRewriteRules()
-	writeJSON(w, 200, map[string]any{"ok": true, "enabled": req.Enabled})
+	writeJSON(w, 200, responserewriteToggleRule{Ok: true, Enabled: req.Enabled})
 }

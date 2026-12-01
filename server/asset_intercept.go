@@ -27,7 +27,7 @@ func (s *Server) assetInterceptListRules(w http.ResponseWriter, r *http.Request)
 	if rules == nil {
 		rules = []db.AssetInterceptRule{}
 	}
-	writeJSON(w, 200, map[string]any{"rules": rules})
+	writeJSON(w, 200, responsetaskInterceptListRules{Rules: rules})
 }
 
 func (s *Server) assetInterceptCreateRule(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +93,7 @@ func (s *Server) assetInterceptDeleteRule(w http.ResponseWriter, r *http.Request
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": id})
+	writeJSON(w, 200, deleteCountResponse{Deleted: id})
 }
 
 func (s *Server) assetInterceptToggleRule(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +117,7 @@ func (s *Server) assetInterceptToggleRule(w http.ResponseWriter, r *http.Request
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "enabled": req.Enabled})
+	writeJSON(w, 200, responserewriteToggleRule{Ok: true, Enabled: req.Enabled})
 }
 
 // --- helpers ---

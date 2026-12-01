@@ -28,7 +28,7 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Exchanges []traffic.ExternalExchange `json:"exchanges"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)), &req); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
@@ -51,7 +51,7 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 		}
 		ingested++
 	}
-	writeJSON(w, 200, map[string]any{"ingested": ingested, "failed": failed})
+	writeJSON(w, 200, responseingestTraffic{Ingested: ingested, Failed: failed})
 }
 
 func truncateBody(s string) string {

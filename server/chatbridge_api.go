@@ -20,31 +20,31 @@ import (
 // token comes back as a masked hint, and sending that hint back unchanged
 // keeps the stored token (same convention as notification channels).
 type chatBridgeDTO struct {
-	Kind         string           `json:"kind"`
-	Configured   bool             `json:"configured"`
-	Enabled      bool             `json:"enabled"`
-	Config       map[string]any   `json:"config"`
-	AllowedChats []string         `json:"allowed_chats"`
-	AllowedUsers []string         `json:"allowed_users"`
-	ShareText    bool             `json:"share_text"`
-	SecretKeys   []string         `json:"secret_keys"`
-	Status       chatBridgeStatus `json:"status"`
-	UpdatedAt    *time.Time       `json:"updated_at,omitempty"`
+	Kind         string                   `json:"kind"`
+	Configured   bool                     `json:"configured"`
+	Enabled      bool                     `json:"enabled"`
+	Config       chatBridgeConfigResponse `json:"config"`
+	AllowedChats []string                 `json:"allowed_chats"`
+	AllowedUsers []string                 `json:"allowed_users"`
+	ShareText    bool                     `json:"share_text"`
+	SecretKeys   []string                 `json:"secret_keys"`
+	Status       chatBridgeStatus         `json:"status"`
+	UpdatedAt    *time.Time               `json:"updated_at,omitempty"`
 }
 
 type chatBridgeRequest struct {
-	Enabled      *bool          `json:"enabled"`
-	Config       map[string]any `json:"config"`
-	AllowedChats *[]string      `json:"allowed_chats"`
-	AllowedUsers *[]string      `json:"allowed_users"`
-	ShareText    *bool          `json:"share_text"`
+	Enabled      *bool                    `json:"enabled"`
+	Config       *chatBridgeConfigRequest `json:"config"`
+	AllowedChats *[]string                `json:"allowed_chats"`
+	AllowedUsers *[]string                `json:"allowed_users"`
+	ShareText    *bool                    `json:"share_text"`
 }
 
 func (s *Server) chatBridgeDTO(kind string, b *db.ChatBridge) chatBridgeDTO {
 	tr, _ := chatbridge.Get(kind)
 	out := chatBridgeDTO{
 		Kind:         kind,
-		Config:       map[string]any{},
+		Config:       chatBridgeConfigResponse{},
 		AllowedChats: []string{},
 		AllowedUsers: []string{},
 		SecretKeys:   tr.SecretKeys(),
@@ -57,7 +57,7 @@ func (s *Server) chatBridgeDTO(kind string, b *db.ChatBridge) chatBridgeDTO {
 	_ = json.Unmarshal(b.Config, &cfg)
 	out.Configured = true
 	out.Enabled = b.Enabled
-	out.Config = chatbridge.MaskConfig(kind, cfg)
+	out.Config = chatBridgeConfigFromMap(chatbridge.MaskConfig(kind, cfg))
 	out.AllowedChats = b.AllowedChats
 	out.AllowedUsers = b.AllowedUsers
 	out.ShareText = b.ShareText
@@ -105,7 +105,7 @@ func (s *Server) chatBridgeSave(w http.ResponseWriter, r *http.Request) {
 	}
 	kind := tr.Kind()
 	var req chatBridgeRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)), &req); err != nil {
 		writeErr(w, 400, "request body is not valid JSON: "+err.Error())
 		return
 	}
@@ -126,7 +126,7 @@ func (s *Server) chatBridgeSave(w http.ResponseWriter, r *http.Request) {
 
 	cfg := storedCfg
 	if req.Config != nil {
-		cfg, err = chatbridge.PrepareConfigUpdate(kind, storedCfg, req.Config)
+		cfg, err = chatbridge.PrepareConfigUpdate(kind, storedCfg, req.Config.values())
 		if err != nil {
 			writeErr(w, 400, err.Error())
 			return
@@ -210,7 +210,7 @@ func (s *Server) chatBridgeTest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 502, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "bot": me, "latency_ms": time.Since(start).Milliseconds()})
+	writeJSON(w, 200, responsechatBridgeTest{Ok: true, Bot: me, LatencyMs: time.Since(start).Milliseconds()})
 }
 
 func cfgHas(cfg map[string]any, keys []string) bool {

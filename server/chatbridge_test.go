@@ -344,7 +344,7 @@ func TestChatBridgeAPI(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &dto); err != nil {
 		t.Fatal(err)
 	}
-	masked, _ := dto.Config["bot_token"].(string)
+	masked := dto.Config.BotToken
 	if !dto.Configured || strings.Join(dto.AllowedChats, ",") != "100,-1001" || !strings.HasPrefix(masked, "__masked__") {
 		t.Fatalf("dto = %+v", dto)
 	}

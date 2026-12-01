@@ -28,7 +28,7 @@ func (s *Server) listActiveFindingRetests(w http.ResponseWriter, r *http.Request
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"retests": items})
+	writeJSON(w, 200, responselistActiveFindingRetests{Retests: items})
 }
 
 func (s *Server) listFindingRetests(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +55,7 @@ func (s *Server) listFindingRetests(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"retests": items})
+	writeJSON(w, 200, responselistFindingRetests{Retests: items})
 }
 
 func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +136,7 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 	if created {
 		code = http.StatusAccepted
 	}
-	writeJSON(w, code, map[string]any{"retest": retest, "created": created})
+	writeJSON(w, code, responsestartFindingRetest{Retest: retest, Created: created})
 }
 
 // Both tools derive the finding from server-owned conversation context. Tool

@@ -68,7 +68,7 @@ func (s *Server) pgListConversations(w http.ResponseWriter, r *http.Request) {
 		items = append(items, conversationListItem{Conversation: c, Running: s.chatBusy[s.convBusyKey(c.ID)]})
 	}
 	s.chatMu.Unlock()
-	writeJSON(w, 200, map[string]any{"conversations": items})
+	writeJSON(w, 200, responsepgListConversations{Conversations: items})
 }
 
 func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +150,7 @@ func (s *Server) pgUpdateConversation(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }
 
 // convByID resolves the {id} path value to a conversation (404 if absent).
@@ -229,7 +229,7 @@ func (s *Server) pgDeleteConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.removeConversationSpill(c.ID)
-	writeJSON(w, 200, map[string]any{"deleted": c.ID})
+	writeJSON(w, 200, deleteCountResponse{Deleted: c.ID})
 }
 
 // removeConversationSpill removes the command-output spill directory of a deleted
@@ -313,7 +313,7 @@ func (s *Server) pgDeleteConversationsBatch(w http.ResponseWriter, r *http.Reque
 		}
 		items = append(items, item)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, responsepgDeleteConversationsBatch{Items: items})
 }
 
 func (s *Server) convBusyKey(id int64) string { return "conv-" + strconv.FormatInt(id, 10) }
@@ -341,7 +341,7 @@ func (s *Server) pgConversationMessages(w http.ResponseWriter, r *http.Request) 
 			writeErr(w, 500, err.Error())
 			return
 		}
-		writeJSON(w, 200, map[string]any{"items": activityDTOs(items), "cursor": cursor, "running": running, "hasMore": false})
+		writeJSON(w, 200, responsepgConversationMessages1{Items: activityDTOs(items), Cursor: cursor, Running: running, HasMore: false})
 		return
 	}
 
@@ -358,7 +358,7 @@ func (s *Server) pgConversationMessages(w http.ResponseWriter, r *http.Request) 
 	if n := len(items); n > 0 {
 		cursor = items[n-1].ID
 	}
-	writeJSON(w, 200, map[string]any{"items": activityDTOs(items), "cursor": cursor, "running": running, "hasMore": hasMore})
+	writeJSON(w, 200, responsepgConversationMessages1{Items: activityDTOs(items), Cursor: cursor, Running: running, HasMore: hasMore})
 }
 
 // convMessageLimit clamps a page size. Missing or invalid values use def; the
@@ -390,7 +390,7 @@ func (s *Server) pgConversationMsgDetail(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"detail": detail})
+	writeJSON(w, 200, responseactivityDetail{Detail: detail})
 }
 
 // pgStopConversation aborts the in-flight run for one conversation (manual stop —
@@ -406,11 +406,11 @@ func (s *Server) pgStopConversation(w http.ResponseWriter, r *http.Request) {
 	cancel := s.chatCancel[busyKey]
 	s.chatMu.Unlock()
 	if cancel == nil {
-		writeJSON(w, 200, map[string]any{"status": "idle"}) // nothing running
+		writeJSON(w, 200, statusResponse{Status: "idle"}) // nothing running
 		return
 	}
 	cancel(agent.AbortChatStoppedByUser)
-	writeJSON(w, 200, map[string]any{"status": "stopping"})
+	writeJSON(w, 200, statusResponse{Status: "stopping"})
 }
 
 // pgSendConversationMessage persists the human turn, then runs the agent in the
@@ -486,7 +486,7 @@ func (s *Server) pgSendConversationMessage(w http.ResponseWriter, r *http.Reques
 	// — busyKey == convBusyKey(c.ID) == "conv-<id>" == that session id.
 	baseDir := filepath.Join(s.m.dir, "sessions", busyKey)
 	s.runConversation(c, composeAgentMessage(agentMessage, req.Attachments, baseDir), busyKey, msg)
-	writeJSON(w, 202, map[string]any{"status": "accepted"})
+	writeJSON(w, 202, statusResponse{Status: "accepted"})
 }
 
 // runConversation runs ONE agent turn on a conversation in a background goroutine

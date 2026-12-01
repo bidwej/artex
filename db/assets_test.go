@@ -339,7 +339,7 @@ func TestUpsertHTTPServiceAuthAppend(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
 
-	auth1 := []map[string]any{{"type": "basic", "username": "admin", "password": "pass"}}
+	auth1 := []AuthItem{{Type: "basic", Username: "admin", Password: "pass"}}
 	id1, err := av2.UpsertHTTPService(UpsertHTTPServiceReq{
 		URL:    "http://authtest.example.org/",
 		Auth:   auth1,
@@ -350,7 +350,7 @@ func TestUpsertHTTPServiceAuthAppend(t *testing.T) {
 	}
 	defer d.Exec(`DELETE FROM assets WHERE url = 'http://authtest.example.org' OR domain IN ('authtest.example.org', 'example.org')`)
 
-	auth2 := []map[string]any{{"type": "bearer", "token": "tok123"}}
+	auth2 := []AuthItem{{Type: "bearer", Token: "tok123"}}
 	id2, err := av2.UpsertHTTPService(UpsertHTTPServiceReq{
 		URL:    "http://authtest.example.org/",
 		Auth:   auth2,
@@ -419,7 +419,7 @@ func TestUpsertOtherServiceAuthAppend(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
 
-	auth1 := []map[string]any{{"username": "admin", "password": "secret"}}
+	auth1 := []AuthItem{{Username: "admin", Password: "secret"}}
 	id1, err := av2.UpsertOtherService(UpsertOtherServiceReq{
 		IP:          "10.5.5.5",
 		Port:        3306,
@@ -431,7 +431,7 @@ func TestUpsertOtherServiceAuthAppend(t *testing.T) {
 	}
 	defer d.Exec(`DELETE FROM assets WHERE (type = 'service' AND ip = '10.5.5.5') OR (type = 'ip' AND ip = '10.5.5.5')`)
 
-	auth2 := []map[string]any{{"username": "root", "password": "root"}}
+	auth2 := []AuthItem{{Username: "root", Password: "root"}}
 	id2, err := av2.UpsertOtherService(UpsertOtherServiceReq{
 		IP:          "10.5.5.5",
 		Port:        3306,
@@ -457,7 +457,7 @@ func TestUpsertEndpoint(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
 
-	params1 := []map[string]any{{"location": "query", "name": "id", "value": "1"}}
+	params1 := []ParamItem{{Location: "query", Name: "id", Value: "1"}}
 	id1, err := av2.UpsertEndpoint(UpsertEndpointReq{
 		URL:    "https://api.eptest.com/users?id=1",
 		Method: "GET",
@@ -477,7 +477,7 @@ func TestUpsertEndpoint(t *testing.T) {
 	id2, err := av2.UpsertEndpoint(UpsertEndpointReq{
 		URL:    "https://api.eptest.com/users?id=1",
 		Method: "GET",
-		Params: []map[string]any{{"location": "query", "name": "filter", "value": "active"}},
+		Params: []ParamItem{{Location: "query", Name: "filter", Value: "active"}},
 		TaskID: 2,
 	})
 	if err != nil {

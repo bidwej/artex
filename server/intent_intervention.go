@@ -51,7 +51,7 @@ func (s *Server) sendWorkerMessage(w http.ResponseWriter, r *http.Request) {
 		Message   string `json:"message"`
 		RequestID string `json:"request_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeErr(w, http.StatusRequestEntityTooLarge, "Request body too large")
@@ -137,10 +137,5 @@ func (s *Server) sendWorkerMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id":         iid,
-		"state":      "running",
-		"accepted":   true,
-		"request_id": requestID,
-	})
+	writeJSON(w, http.StatusOK, responsesendWorkerMessage{Id: iid, State: "running", Accepted: true, RequestId: requestID})
 }

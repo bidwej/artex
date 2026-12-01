@@ -84,12 +84,7 @@ func (s *Server) taskLessons(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	block, _ := db.RenderLessons(lessons, 1800)
-	writeJSON(w, 200, map[string]any{
-		"mode":    rsiLessonsMode(),
-		"lessons": lessons,
-		"block":   block,
-		"count":   len(lessons),
-	})
+	writeJSON(w, 200, responsetaskLessons{Mode: rsiLessonsMode(), Lessons: lessons, Block: block, Count: len(lessons)})
 }
 
 // extractTaskLessons derives candidate lessons from one task's findings and
@@ -111,5 +106,5 @@ func (s *Server) extractTaskLessons(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "lesson extraction failed")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"extracted": n})
+	writeJSON(w, 200, responseextractTaskLessons{Extracted: n})
 }

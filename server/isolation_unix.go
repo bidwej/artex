@@ -383,7 +383,7 @@ func runIsolationProbe(spec isolationProbeSpec) (isolationProbeReport, error) {
 func runIsolationProbeMain() {
 	var spec isolationProbeSpec
 	rep := isolationProbeReport{Failures: []string{}}
-	if err := json.NewDecoder(os.Stdin).Decode(&spec); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(os.Stdin), &spec); err != nil {
 		rep.Failures = append(rep.Failures, fmt.Sprintf("probe: bad spec: %v", err))
 	} else {
 		rep.Failures = append(rep.Failures, checkIsolationAsExecutor(spec)...)

@@ -144,7 +144,7 @@ type TaskArchiveSnapshot struct {
 	Tables            map[string]json.RawMessage `json:"tables"`
 	StreamedTables    map[string]string          `json:"streamed_tables,omitempty"`
 	DataCounts        map[string]int64           `json:"data_counts"`
-	AggregateStats    map[string]any             `json:"aggregate_stats"`
+	AggregateStats    taskArchiveAggregate       `json:"aggregate_stats"`
 }
 
 func scanTaskArchive(sc interface{ Scan(...any) error }) (*TaskArchive, error) {
@@ -750,16 +750,16 @@ AND NOT EXISTS (
 	return assetIDs, exclusiveIDs, hosts, exclusiveHosts, nil
 }
 
-func taskArchiveAggregates(tx *sql.Tx, taskID, expID int64) (map[string]any, error) {
-	stats := map[string]any{}
+func taskArchiveAggregates(tx *sql.Tx, taskID, expID int64) (taskArchiveAggregate, error) {
+	stats := taskArchiveAggregate{}
 	var calls, input, output, cacheRead, cacheWrite int64
 	if err := tx.QueryRow(`SELECT count(*),COALESCE(sum(input_tokens),0),COALESCE(sum(output_tokens),0),
 COALESCE(sum(cache_read),0),COALESCE(sum(cache_write),0)
 FROM llm_usage WHERE COALESCE(task_id,'')=$1 OR exploration_id=$2`, strconv.FormatInt(taskID, 10), expID).
 		Scan(&calls, &input, &output, &cacheRead, &cacheWrite); err != nil {
-		return nil, err
+		return stats, err
 	}
-	stats["tokens"] = map[string]int64{"calls": calls, "input_tokens": input, "output_tokens": output, "cache_read_tokens": cacheRead, "cache_write_tokens": cacheWrite}
+	stats.Tokens = taskArchiveTokenAggregate{Calls: calls, InputTokens: input, OutputTokens: output, CacheReadTokens: cacheRead, CacheWriteTokens: cacheWrite}
 	for _, item := range []struct {
 		name  string
 		query string
@@ -801,13 +801,32 @@ FROM findings WHERE task_id=$1`, []any{taskID}},
 	} {
 		var raw []byte
 		if err := tx.QueryRow(item.query, item.args...).Scan(&raw); err != nil {
-			return nil, err
+			return stats, err
 		}
-		var value any
-		if err := json.Unmarshal(raw, &value); err != nil {
-			return nil, err
+		var target any
+		switch item.name {
+		case "token_profiles":
+			target = &stats.TokenProfiles
+		case "token_daily":
+			target = &stats.TokenDaily
+		case "skills":
+			target = &stats.Skills
+		case "skill_stats":
+			target = &stats.SkillStats
+		case "missing_skill_stats":
+			target = &stats.MissingSkillStats
+		case "tools":
+			target = &stats.Tools
+		case "findings":
+			target = &stats.Findings
+		case "finding_stats":
+			target = &stats.FindingStats
+		default:
+			return stats, fmt.Errorf("unknown archive aggregate %q", item.name)
 		}
-		stats[item.name] = value
+		if err := json.Unmarshal(raw, target); err != nil {
+			return stats, err
+		}
 	}
 	return stats, nil
 }

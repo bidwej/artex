@@ -133,7 +133,7 @@ func (s *Server) interceptListRules(w http.ResponseWriter, r *http.Request) {
 	if rules == nil {
 		rules = []db.InterceptRule{}
 	}
-	writeJSON(w, 200, map[string]any{"rules": rules})
+	writeJSON(w, 200, responseinterceptListRules{Rules: rules})
 }
 
 func (s *Server) interceptCreateRule(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +202,7 @@ func (s *Server) interceptDeleteRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.m.interceptor.Invalidate()
-	writeJSON(w, 200, map[string]any{"deleted": id})
+	writeJSON(w, 200, deleteCountResponse{Deleted: id})
 }
 
 func (s *Server) interceptToggleRule(w http.ResponseWriter, r *http.Request) {
@@ -227,7 +227,7 @@ func (s *Server) interceptToggleRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.m.interceptor.Invalidate()
-	writeJSON(w, 200, map[string]any{"ok": true, "enabled": req.Enabled})
+	writeJSON(w, 200, responserewriteToggleRule{Ok: true, Enabled: req.Enabled})
 }
 
 // --- pending (ask) ---
@@ -257,7 +257,7 @@ func (s *Server) interceptListPending(w http.ResponseWriter, r *http.Request) {
 	for _, p := range pending {
 		out = append(out, pendingDTO(p))
 	}
-	writeJSON(w, 200, map[string]any{"pending": out})
+	writeJSON(w, 200, responseinterceptListPending{Pending: out})
 }
 
 func (s *Server) interceptGetOne(w http.ResponseWriter, r *http.Request) {
@@ -307,7 +307,7 @@ func (s *Server) interceptListTaskItems(w http.ResponseWriter, r *http.Request) 
 		if items == nil {
 			items = []db.InterceptApprovalRow{}
 		}
-		writeJSON(w, 200, map[string]any{"items": items, "total": len(items)})
+		writeJSON(w, 200, responseinterceptHistory1{Items: items, Total: len(items)})
 		return
 	}
 	page, size := interceptPageParams(q)
@@ -319,7 +319,7 @@ func (s *Server) interceptListTaskItems(w http.ResponseWriter, r *http.Request) 
 	if items == nil {
 		items = []db.InterceptApprovalRow{}
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "total": total, "page": page, "page_size": size})
+	writeJSON(w, 200, responseinterceptHistory2{Items: items, Total: total, Page: page, PageSize: size})
 }
 
 func (s *Server) interceptHistory(w http.ResponseWriter, r *http.Request) {
@@ -342,7 +342,7 @@ func (s *Server) interceptHistory(w http.ResponseWriter, r *http.Request) {
 		if items == nil {
 			items = []db.InterceptApprovalRow{}
 		}
-		writeJSON(w, 200, map[string]any{"items": items, "total": len(items)})
+		writeJSON(w, 200, responseinterceptHistory1{Items: items, Total: len(items)})
 		return
 	}
 	page, size := interceptPageParams(q)
@@ -354,7 +354,7 @@ func (s *Server) interceptHistory(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []db.InterceptApprovalRow{}
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "total": total, "page": page, "page_size": size})
+	writeJSON(w, 200, responseinterceptHistory2{Items: items, Total: total, Page: page, PageSize: size})
 }
 
 func interceptFilterParams(q url.Values) (db.InterceptApprovalFilter, error) {
@@ -424,9 +424,9 @@ func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	resp := map[string]any{"ok": true}
+	resp := interceptDecisionResponse{OK: true}
 	if req.Decision == "allowed" && s.sandboxMode == sandbox.ModeRequired {
-		resp["sandbox_egress_note"] = sandboxGateApprovalNote
+		resp.SandboxEgressNote = sandboxGateApprovalNote
 	}
 	writeJSON(w, 200, resp)
 }
@@ -489,9 +489,9 @@ func (s *Server) interceptBatchDecide(w http.ResponseWriter, r *http.Request) {
 		}
 		results = append(results, res)
 	}
-	resp := map[string]any{"decided": decided, "failed": len(ids) - decided, "results": results}
+	resp := interceptBatchDecisionResponse{Decided: decided, Failed: len(ids) - decided, Results: results}
 	if req.Decision == "allowed" && decided > 0 && s.sandboxMode == sandbox.ModeRequired {
-		resp["sandbox_egress_note"] = sandboxGateApprovalNote
+		resp.SandboxEgressNote = sandboxGateApprovalNote
 	}
 	writeJSON(w, 200, resp)
 }
@@ -542,7 +542,7 @@ func (s *Server) interceptAlwaysAllow(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if tokens, err := intercept.ParseArgvPattern(rule.Pattern); err == nil && slices.Equal(tokens, prefix) {
-			writeJSON(w, 200, map[string]any{"rule": rule, "created": false})
+			writeJSON(w, 200, responseinterceptAlwaysAllow1{Rule: rule, Created: false})
 			return
 		}
 	}
@@ -554,7 +554,7 @@ func (s *Server) interceptAlwaysAllow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.m.interceptor.Invalidate()
-	writeJSON(w, 200, map[string]any{"rule": rule, "created": true})
+	writeJSON(w, 200, responseinterceptAlwaysAllow1{Rule: rule, Created: true})
 }
 
 // --- target pins (hosts a human approved for one task or one conversation) ---
@@ -608,7 +608,7 @@ func (s *Server) listTargetPins(w http.ResponseWriter, scope db.TargetScopeRef) 
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"pins": pins})
+	writeJSON(w, 200, responselistTargetPins{Pins: pins})
 }
 
 // revokeTargetPin revokes pin {pid} of the scope. The next call to that host
@@ -649,7 +649,7 @@ func (s *Server) targetGateGetExemptions(w http.ResponseWriter, r *http.Request)
 	if list == nil {
 		list = []db.TargetExemption{}
 	}
-	writeJSON(w, 200, map[string]any{"exemptions": list, "digest": digest, "derived": s.m.interceptor.DerivedExemptions()})
+	writeJSON(w, 200, responsetargetGateGetExemptions{Exemptions: list, Digest: digest, Derived: s.m.interceptor.DerivedExemptions()})
 }
 
 // targetGateSetExemptions replaces the stored exemption list. Entries are an
@@ -672,7 +672,7 @@ func (s *Server) targetGateSetExemptions(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"exemptions": list, "digest": digest})
+	writeJSON(w, 200, responsetargetGateSetExemptions{Exemptions: list, Digest: digest})
 }
 
 // targetGateExemptionHistory returns the most recent changes of the exemption
@@ -687,7 +687,7 @@ func (s *Server) targetGateExemptionHistory(w http.ResponseWriter, r *http.Reque
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"changes": changes})
+	writeJSON(w, 200, responsetargetGateExemptionHistory{Changes: changes})
 }
 
 // --- tool-config (global tool interception scope) ---
@@ -700,7 +700,7 @@ func (s *Server) interceptGetToolConfig(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"enabled_tools": tools})
+	writeJSON(w, 200, responseinterceptGetToolConfig{EnabledTools: tools})
 }
 
 // interceptSetToolConfig replaces the list of tool names that should enter
@@ -720,7 +720,7 @@ func (s *Server) interceptSetToolConfig(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }
 
 // --- LLM fallback judge config (global model fallback) ---
@@ -760,7 +760,7 @@ func (s *Server) interceptSetJudgeConfig(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }
 
 // interceptJudgeUsage returns the fallback judge's cumulative token spend plus a
@@ -914,5 +914,5 @@ func (s *Server) interceptExecution(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "The approval record has been deleted or does not exist")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"conversation_id": target.ConversationID, "task_id": target.TaskID, "session": target.Session, "seq": target.Seq, "items": activityDTOs(target.Items)})
+	writeJSON(w, 200, responseinterceptExecution{ConversationId: target.ConversationID, TaskId: target.TaskID, Session: target.Session, Seq: target.Seq, Items: activityDTOs(target.Items)})
 }

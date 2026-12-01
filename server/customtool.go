@@ -91,7 +91,7 @@ func (s *Server) pgCreateCustomTool(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"key": req.Key})
+	writeJSON(w, 200, responsepgCreateCustomTool{Key: req.Key})
 }
 
 func (s *Server) pgUpdateCustomTool(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +133,7 @@ func (s *Server) pgUpdateCustomTool(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }
 
 func (s *Server) pgDeleteCustomTool(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +146,7 @@ func (s *Server) pgDeleteCustomTool(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": key})
+	writeJSON(w, 200, responsefsDeletePath{Deleted: key})
 }
 
 // testToolReq is a dry-run request from the editor: run the given (possibly unsaved)
@@ -157,7 +157,7 @@ type testToolReq struct {
 	Key    string          `json:"key"`  // the saved tool being edited, if any: its stored values replace placeholders
 	Kind   string          `json:"kind"` // command | script | http
 	Exec   json.RawMessage `json:"exec"`
-	Params map[string]any  `json:"params"`
+	Params json.RawMessage `json:"params"`
 }
 
 // pgTestCustomTool executes an exec spec once and returns its raw output + error
@@ -169,7 +169,7 @@ func (s *Server) pgTestCustomTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req testToolReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, "invalid request body")
 		return
 	}
@@ -190,9 +190,12 @@ func (s *Server) pgTestCustomTool(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	params := req.Params
-	if params == nil {
-		params = map[string]any{}
+	params := map[string]any{}
+	if len(req.Params) > 0 && string(req.Params) != "null" {
+		if err := json.Unmarshal(req.Params, &params); err != nil || params == nil {
+			writeErr(w, 400, "params must be a JSON object")
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
@@ -202,7 +205,7 @@ func (s *Server) pgTestCustomTool(w http.ResponseWriter, r *http.Request) {
 	// about to run, and a matched deny or ask refuses it.
 	if field, text := testToolRendered(req.Kind, req.Exec, params); field != "" {
 		if msg, blocked := s.gateTestTool(ctx, req.Key, field, text); blocked {
-			writeJSON(w, 200, map[string]any{"output": msg, "is_error": true})
+			writeJSON(w, 200, responsepgTestCustomTool1{Output: msg, IsError: true})
 			return
 		}
 	}
@@ -221,7 +224,7 @@ func (s *Server) pgTestCustomTool(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "unknown tool kind: "+req.Kind)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"output": res.Flatten(), "is_error": res.IsError})
+	writeJSON(w, 200, responsepgTestCustomTool1{Output: res.Flatten(), IsError: res.IsError})
 }
 
 // testToolRendered returns the input field and the exact text the test endpoint
