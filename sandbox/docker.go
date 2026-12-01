@@ -113,7 +113,7 @@ func NewDockerBackend(cfg DockerConfig) *DockerBackend {
 	}
 }
 
-func (b *DockerBackend) dockerDo(ctx context.Context, method, path string, body any) (*http.Response, error) {
+func (b *DockerBackend) dockerDo(ctx context.Context, method, path string, body dockerRequest) (*http.Response, error) {
 	var r io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -161,9 +161,12 @@ func (b *DockerBackend) WorkerCount() int {
 // preserve egress after scope revocation. Only containers carrying the runner's
 // management label and a valid task/component label are considered.
 func (b *DockerBackend) Recover(ctx context.Context) (int, error) {
-	filters, _ := json.Marshal(map[string][]string{
-		"label": {LabelManagedBy + "=" + ManagedByRunner},
+	filters, err := json.Marshal(dockerContainerFilter{
+		Label: []string{LabelManagedBy + "=" + ManagedByRunner},
 	})
+	if err != nil {
+		return 0, fmt.Errorf("encode Docker container filters: %w", err)
+	}
 	resp, err := b.dockerDo(ctx, http.MethodGet, "/containers/json?all=true&filters="+url.QueryEscape(string(filters)), nil)
 	if err != nil {
 		return 0, err
@@ -173,11 +176,7 @@ func (b *DockerBackend) Recover(ctx context.Context) (int, error) {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return 0, fmt.Errorf("%w: list containers HTTP %d: %s", ErrDockerUnavailable, resp.StatusCode, string(raw))
 	}
-	var list []struct {
-		ID     string            `json:"Id"`
-		Labels map[string]string `json:"Labels"`
-		State  string            `json:"State"`
-	}
+	var list []dockerContainerSummary
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 		return 0, err
 	}
@@ -259,10 +258,7 @@ func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal
 		return err
 	}
 	if resp.StatusCode == http.StatusOK {
-		var existing struct {
-			Internal bool              `json:"Internal"`
-			Labels   map[string]string `json:"Labels"`
-		}
+		var existing dockerNetworkInspectResponse
 		derr := json.NewDecoder(resp.Body).Decode(&existing)
 		resp.Body.Close()
 		if derr != nil {
@@ -283,12 +279,8 @@ func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal
 	if taskID != "" {
 		labels[LabelTask] = taskID
 	}
-	payload := map[string]any{
-		"Name":           name,
-		"CheckDuplicate": true,
-		"Driver":         "bridge",
-		"Internal":       internal,
-		"Labels":         labels,
+	payload := dockerNetworkCreateRequest{
+		Name: name, CheckDuplicate: true, Driver: "bridge", Internal: internal, Labels: labels,
 	}
 	cresp, err := b.dockerDo(ctx, http.MethodPost, "/networks/create", payload)
 	if err != nil {
@@ -303,9 +295,7 @@ func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal
 }
 
 func (b *DockerBackend) connectNetwork(ctx context.Context, netName, containerID string) error {
-	resp, err := b.dockerDo(ctx, http.MethodPost, "/networks/"+url.PathEscape(netName)+"/connect", map[string]any{
-		"Container": containerID,
-	})
+	resp, err := b.dockerDo(ctx, http.MethodPost, "/networks/"+url.PathEscape(netName)+"/connect", dockerNetworkConnectRequest{Container: containerID})
 	if err != nil {
 		return err
 	}
@@ -376,7 +366,7 @@ func (b *DockerBackend) startContainer(ctx context.Context, id string) error {
 	return nil
 }
 
-func (b *DockerBackend) createContainer(ctx context.Context, name string, spec map[string]any) (string, error) {
+func (b *DockerBackend) createContainer(ctx context.Context, name string, spec dockerContainerCreateRequest) (string, error) {
 	resp, err := b.dockerDo(ctx, http.MethodPost, "/containers/create?name="+url.QueryEscape(name), spec)
 	if err != nil {
 		return "", err
@@ -386,9 +376,7 @@ func (b *DockerBackend) createContainer(ctx context.Context, name string, spec m
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return "", fmt.Errorf("create container %s: HTTP %d: %s", name, resp.StatusCode, string(raw))
 	}
-	var out struct {
-		ID string `json:"Id"`
-	}
+	var out dockerContainerCreateResponse
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return "", err
 	}
@@ -407,12 +395,7 @@ func (b *DockerBackend) resolveHostWorkspaceRoot(ctx context.Context) string {
 		if err == nil {
 			defer resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
-				var info struct {
-					Mounts []struct {
-						Source      string `json:"Source"`
-						Destination string `json:"Destination"`
-					} `json:"Mounts"`
-				}
+				var info dockerContainerInspectResponse
 				if json.NewDecoder(resp.Body).Decode(&info) == nil {
 					cleanWS := filepath.Clean(b.cfg.WorkspaceRoot)
 					for _, m := range info.Mounts {
@@ -441,12 +424,7 @@ func (b *DockerBackend) resolveHostAuditRoot(ctx context.Context) string {
 		if err == nil {
 			defer resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
-				var info struct {
-					Mounts []struct {
-						Source      string `json:"Source"`
-						Destination string `json:"Destination"`
-					} `json:"Mounts"`
-				}
+				var info dockerContainerInspectResponse
 				if json.NewDecoder(resp.Body).Decode(&info) == nil {
 					cleanAudit := filepath.Clean(b.cfg.AuditRoot)
 					for _, m := range info.Mounts {
@@ -584,10 +562,10 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 		if err := b.removeContainerWithCleanup(ctx, proxyName); err != nil {
 			return nil, fmt.Errorf("remove stale egress proxy for task %s: %w", taskID, err)
 		}
-		proxySpec := map[string]any{
-			"Image": b.cfg.ProxyImage,
-			"User":  fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
-			"Env": []string{
+		proxySpec := dockerContainerCreateRequest{
+			Image: b.cfg.ProxyImage,
+			User:  fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
+			Env: []string{
 				"ARTEX_TASK_ID=" + taskID,
 				"ARTEX_SCOPE_DOMAINS=" + strings.Join(scopeDomains, ","),
 				"ARTEX_SCOPE_CIDRS=" + strings.Join(scopeCIDRs, ","),
@@ -595,20 +573,20 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 				fmt.Sprintf("ARTEX_SOCKS_PORT=%d", DefaultSocksPort),
 				"ARTEX_EGRESS_LOG_PATH=/audit/egress.jsonl",
 			},
-			"Labels": map[string]string{
+			Labels: map[string]string{
 				LabelTask:      taskID,
 				LabelComponent: ComponentProxy,
 				LabelManagedBy: ManagedByRunner,
 			},
-			"HostConfig": map[string]any{
-				"ReadonlyRootfs": true,
-				"CapDrop":        []string{"ALL"},
-				"SecurityOpt":    []string{"no-new-privileges:true"},
-				"PidsLimit":      int64(128),
-				"Memory":         int64(256 << 20),
-				"NanoCpus":       int64(500_000_000),
-				"NetworkMode":    netName,
-				"Binds":          []string{b.hostAuditDir(ctx, taskID) + ":/audit:rw"},
+			HostConfig: dockerHostConfig{
+				ReadonlyRootfs: true,
+				CapDrop:        []string{"ALL"},
+				SecurityOpt:    []string{"no-new-privileges:true"},
+				PidsLimit:      128,
+				Memory:         256 << 20,
+				NanoCpus:       500_000_000,
+				NetworkMode:    netName,
+				Binds:          []string{b.hostAuditDir(ctx, taskID) + ":/audit:rw"},
 			},
 		}
 		pid, err := b.createContainer(ctx, proxyName, proxySpec)
@@ -634,12 +612,12 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 		}
 		proxyURL := fmt.Sprintf("http://%s:%d", proxyName, DefaultProxyPort)
 		socksURL := fmt.Sprintf("socks5h://%s:%d", proxyName, DefaultSocksPort)
-		workerSpec := map[string]any{
-			"Image":      b.cfg.WorkerImage,
-			"Cmd":        []string{"/usr/local/bin/artex-exec-wrap", "--init"},
-			"User":       fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
-			"WorkingDir": "/workspace",
-			"Env": []string{
+		workerSpec := dockerContainerCreateRequest{
+			Image:      b.cfg.WorkerImage,
+			Cmd:        []string{"/usr/local/bin/artex-exec-wrap", "--init"},
+			User:       fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
+			WorkingDir: "/workspace",
+			Env: []string{
 				"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 				"HOME=/home/exec",
 				"LANG=C.UTF-8",
@@ -653,24 +631,24 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 				"all_proxy=" + socksURL,
 				"no_proxy=localhost,127.0.0.1",
 			},
-			"Labels": map[string]string{
+			Labels: map[string]string{
 				LabelTask:      taskID,
 				LabelComponent: ComponentWorker,
 				LabelManagedBy: ManagedByRunner,
 			},
-			"HostConfig": map[string]any{
-				"ReadonlyRootfs": true,
-				"CapDrop":        []string{"ALL"},
-				"SecurityOpt":    []string{"no-new-privileges:true"},
-				"PidsLimit":      int64(512),
-				"Memory":         int64(2 << 30),
-				"NanoCpus":       int64(2_000_000_000),
-				"Tmpfs": map[string]string{
+			HostConfig: dockerHostConfig{
+				ReadonlyRootfs: true,
+				CapDrop:        []string{"ALL"},
+				SecurityOpt:    []string{"no-new-privileges:true"},
+				PidsLimit:      512,
+				Memory:         2 << 30,
+				NanoCpus:       2_000_000_000,
+				Tmpfs: map[string]string{
 					"/tmp":       "rw,noexec,nosuid,size=512m",
 					"/home/exec": fmt.Sprintf("rw,nosuid,size=128m,uid=%d,gid=%d,mode=0700", WorkerUID, WorkerGID),
 				},
-				"Binds":       []string{b.hostTaskDir(ctx, taskID) + ":/workspace:rw"},
-				"NetworkMode": netName,
+				Binds:       []string{b.hostTaskDir(ctx, taskID) + ":/workspace:rw"},
+				NetworkMode: netName,
 			},
 		}
 		wid, err := b.createContainer(ctx, workerName, workerSpec)
@@ -763,14 +741,13 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 	}
 	sort.Strings(envList)
 
-	createResp, err := b.dockerDo(ctx, http.MethodPost, "/containers/"+url.PathEscape(workerID)+"/exec", map[string]any{
-		"AttachStdout": true,
-		"AttachStderr": true,
-		"Tty":          false,
-		"User":         fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
-		"WorkingDir":   req.Workdir,
-		"Env":          envList,
-		"Cmd":          wrappedArgv,
+	createResp, err := b.dockerDo(ctx, http.MethodPost, "/containers/"+url.PathEscape(workerID)+"/exec", dockerExecCreateRequest{
+		AttachStdout: true,
+		AttachStderr: true,
+		User:         fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
+		WorkingDir:   req.Workdir,
+		Env:          envList,
+		Cmd:          wrappedArgv,
 	})
 	if err != nil {
 		return ExecResponse{}, err
@@ -780,9 +757,7 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 		raw, _ := io.ReadAll(io.LimitReader(createResp.Body, 4096))
 		return ExecResponse{}, fmt.Errorf("create exec: HTTP %d: %s", createResp.StatusCode, string(raw))
 	}
-	var created struct {
-		ID string `json:"Id"`
-	}
+	var created dockerExecCreateResponse
 	if err := json.NewDecoder(createResp.Body).Decode(&created); err != nil {
 		return ExecResponse{}, err
 	}
@@ -791,10 +766,7 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 	execCtx, cancel := context.WithTimeout(ctx, time.Duration(req.TimeoutMS)*time.Millisecond+12*time.Second)
 	defer cancel()
 
-	startResp, err := b.dockerDo(execCtx, http.MethodPost, "/exec/"+url.PathEscape(created.ID)+"/start", map[string]any{
-		"Detach": false,
-		"Tty":    false,
-	})
+	startResp, err := b.dockerDo(execCtx, http.MethodPost, "/exec/"+url.PathEscape(created.ID)+"/start", dockerExecStartRequest{})
 	if err != nil {
 		return ExecResponse{}, errors.Join(err, b.removeExecWorker(ctx, tc, workerID))
 	}
@@ -815,10 +787,7 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 		return ExecResponse{}, errors.Join(err, b.removeExecWorker(ctx, tc, workerID))
 	}
 	defer inspectResp.Body.Close()
-	var ins struct {
-		ExitCode *int  `json:"ExitCode"`
-		Running  *bool `json:"Running"`
-	}
+	var ins dockerExecInspectResponse
 	decodeErr := json.NewDecoder(inspectResp.Body).Decode(&ins)
 	completed := ins.ExitCode != nil && ins.Running != nil && !*ins.Running
 	if decodeErr != nil || inspectResp.StatusCode != http.StatusOK || !completed {
@@ -925,12 +894,11 @@ func (b *DockerBackend) clearWorkerID(tc *taskContainers, workerID string) {
 }
 
 func (b *DockerBackend) killWorkerByProcScan(ctx context.Context, workerID string) error {
-	resp, err := b.dockerDo(ctx, http.MethodPost, "/containers/"+url.PathEscape(workerID)+"/exec", map[string]any{
-		"AttachStdout": true,
-		"AttachStderr": true,
-		"Tty":          false,
-		"User":         fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
-		"Cmd":          []string{"/usr/local/bin/artex-exec-wrap", "--kill-uid", strconv.Itoa(WorkerUID)},
+	resp, err := b.dockerDo(ctx, http.MethodPost, "/containers/"+url.PathEscape(workerID)+"/exec", dockerExecCreateRequest{
+		AttachStdout: true,
+		AttachStderr: true,
+		User:         fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
+		Cmd:          []string{"/usr/local/bin/artex-exec-wrap", "--kill-uid", strconv.Itoa(WorkerUID)},
 	})
 	if err != nil {
 		return err
@@ -943,18 +911,13 @@ func (b *DockerBackend) killWorkerByProcScan(ctx context.Context, workerID strin
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("kill exec create: HTTP %d: %s", resp.StatusCode, string(raw))
 	}
-	var created struct {
-		ID string `json:"Id"`
-	}
+	var created dockerExecCreateResponse
 	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
 		return err
 	}
 	kctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	sresp, err := b.dockerDo(kctx, http.MethodPost, "/exec/"+url.PathEscape(created.ID)+"/start", map[string]any{
-		"Detach": false,
-		"Tty":    false,
-	})
+	sresp, err := b.dockerDo(kctx, http.MethodPost, "/exec/"+url.PathEscape(created.ID)+"/start", dockerExecStartRequest{})
 	if err != nil {
 		return err
 	}
@@ -966,9 +929,7 @@ func (b *DockerBackend) killWorkerByProcScan(ctx context.Context, workerID strin
 		return err
 	}
 	defer insResp.Body.Close()
-	var ins struct {
-		ExitCode int `json:"ExitCode"`
-	}
+	var ins dockerKillInspectResponse
 	if err := json.NewDecoder(insResp.Body).Decode(&ins); err != nil {
 		return err
 	}

@@ -104,8 +104,7 @@ func (rs *RunnerServer) handleExec(w http.ResponseWriter, r *http.Request) {
 		writeRunnerErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
-	var trailing any
-	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		if err == nil {
 			err = errors.New("multiple JSON values are not allowed")
 		}
@@ -164,12 +163,12 @@ func (rs *RunnerServer) writeBackendErr(w http.ResponseWriter, err error) {
 	}
 }
 
-func writeRunnerJSON(w http.ResponseWriter, code int, v any) {
+func writeRunnerJSON[T runnerResponse](w http.ResponseWriter, code int, v T) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
 }
 
 func writeRunnerErr(w http.ResponseWriter, code int, msg string) {
-	writeRunnerJSON(w, code, map[string]string{"error": msg})
+	writeRunnerJSON(w, code, RunnerErrorResponse{Error: msg})
 }

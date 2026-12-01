@@ -98,6 +98,126 @@ type HealthResponse struct {
 	Version string `json:"version"`
 }
 
+// RunnerErrorResponse is the only error response emitted by the runner API.
+type RunnerErrorResponse struct {
+	Error string `json:"error"`
+}
+
+// runnerResponse seals the set of values allowed to cross the runner HTTP API.
+type runnerResponse interface {
+	runnerResponse()
+}
+
+func (HealthResponse) runnerResponse()      {}
+func (ExecResponse) runnerResponse()        {}
+func (KillResponse) runnerResponse()        {}
+func (DeleteResponse) runnerResponse()      {}
+func (RunnerErrorResponse) runnerResponse() {}
+
+// Docker request DTOs keep the Docker Engine wire contract explicit and typed.
+type dockerRequest interface {
+	dockerRequest()
+}
+
+type dockerNetworkCreateRequest struct {
+	Name           string            `json:"Name"`
+	CheckDuplicate bool              `json:"CheckDuplicate"`
+	Driver         string            `json:"Driver"`
+	Internal       bool              `json:"Internal"`
+	Labels         map[string]string `json:"Labels"`
+}
+
+func (dockerNetworkCreateRequest) dockerRequest() {}
+
+type dockerNetworkConnectRequest struct {
+	Container string `json:"Container"`
+}
+
+func (dockerNetworkConnectRequest) dockerRequest() {}
+
+type dockerContainerFilter struct {
+	Label []string `json:"label"`
+}
+
+type dockerContainerSummary struct {
+	ID     string            `json:"Id"`
+	Labels map[string]string `json:"Labels"`
+}
+
+type dockerNetworkInspectResponse struct {
+	Internal bool              `json:"Internal"`
+	Labels   map[string]string `json:"Labels"`
+}
+
+type dockerContainerCreateResponse struct {
+	ID string `json:"Id"`
+}
+
+type dockerContainerInspectResponse struct {
+	Mounts []dockerMount `json:"Mounts"`
+}
+
+type dockerMount struct {
+	Source      string `json:"Source"`
+	Destination string `json:"Destination"`
+}
+
+type dockerExecCreateResponse struct {
+	ID string `json:"Id"`
+}
+
+type dockerExecInspectResponse struct {
+	ExitCode *int  `json:"ExitCode"`
+	Running  *bool `json:"Running"`
+}
+
+type dockerKillInspectResponse struct {
+	ExitCode int `json:"ExitCode"`
+}
+
+type dockerHostConfig struct {
+	ReadonlyRootfs bool              `json:"ReadonlyRootfs"`
+	CapDrop        []string          `json:"CapDrop"`
+	SecurityOpt    []string          `json:"SecurityOpt"`
+	PidsLimit      int64             `json:"PidsLimit"`
+	Memory         int64             `json:"Memory"`
+	NanoCpus       int64             `json:"NanoCpus"`
+	NetworkMode    string            `json:"NetworkMode"`
+	Binds          []string          `json:"Binds"`
+	Tmpfs          map[string]string `json:"Tmpfs,omitempty"`
+}
+
+type dockerContainerCreateRequest struct {
+	Image      string            `json:"Image"`
+	User       string            `json:"User"`
+	Cmd        []string          `json:"Cmd,omitempty"`
+	WorkingDir string            `json:"WorkingDir,omitempty"`
+	Env        []string          `json:"Env"`
+	Labels     map[string]string `json:"Labels"`
+	HostConfig dockerHostConfig  `json:"HostConfig"`
+}
+
+func (dockerContainerCreateRequest) dockerRequest() {}
+
+type dockerExecCreateRequest struct {
+	AttachStdout bool     `json:"AttachStdout"`
+	AttachStderr bool     `json:"AttachStderr"`
+	Tty          bool     `json:"Tty"`
+	User         string   `json:"User"`
+	WorkingDir   string   `json:"WorkingDir,omitempty"`
+	Env          []string `json:"Env,omitempty"`
+	Cmd          []string `json:"Cmd"`
+}
+
+func (dockerExecCreateRequest) dockerRequest() {}
+
+type dockerExecStartRequest struct {
+	Detach bool `json:"Detach"`
+	Tty    bool `json:"Tty"`
+}
+
+func (dockerExecStartRequest) dockerRequest() {}
+
 // PanelConfig holds panel-side sandbox configuration parsed from env.
 type PanelConfig struct {
 	Mode        string

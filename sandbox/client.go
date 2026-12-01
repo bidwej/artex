@@ -35,7 +35,7 @@ func NewClient(baseURL, token string) *Client {
 	}
 }
 
-func (c *Client) doJSON(ctx context.Context, method, path string, reqBody, out any) error {
+func (c *Client) doJSON(ctx context.Context, method, path string, reqBody *ExecRequest, out runnerResponse) error {
 	if c == nil || c.baseURL == "" {
 		return fmt.Errorf("%w: runner URL is empty", ErrRunnerUnavailable)
 	}
@@ -104,7 +104,7 @@ func (c *Client) Exec(ctx context.Context, taskID string, req ExecRequest) (Exec
 		return ExecResponse{}, err
 	}
 	var out ExecResponse
-	err := c.doJSON(ctx, http.MethodPost, "/v1/tasks/"+url.PathEscape(taskID)+"/exec", req, &out)
+	err := c.doJSON(ctx, http.MethodPost, "/v1/tasks/"+url.PathEscape(taskID)+"/exec", &req, &out)
 	return out, err
 }
 
