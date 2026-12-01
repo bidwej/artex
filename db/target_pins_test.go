@@ -146,8 +146,8 @@ AND contype IN ('c','f','p','u') ORDER BY 1`,
 		t.Fatalf("schema changed on the second application:\n--- first\n%s--- second\n%s", first, second)
 	}
 	for _, want := range []string{
-		"tasks.target_gate boolean null=NO default=false",
-		"conversations.target_gate boolean null=NO default=false",
+		"tasks.target_gate boolean null=NO default=true",
+		"conversations.target_gate boolean null=NO default=true",
 		"intercept_pending.target_key text null=YES default=",
 		"target_pins.name_only_effective boolean null=NO default=false",
 		"target_gate_exemption_log.digest text",

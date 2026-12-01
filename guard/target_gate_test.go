@@ -374,6 +374,24 @@ func (g *gateDB) judge(action string) {
 	})
 }
 
+// judgeOff keeps target-gate tests focused on the gate. The production default
+// is a closed judge; these tests opt out explicitly when their fixture expects
+// unmatched tools to pass through to target evaluation.
+func (g *gateDB) judgeOff() {
+	g.t.Helper()
+	config := g.ic.GetJudgeConfig()
+	updated := config
+	updated.Enabled = false
+	if err := g.ic.SetJudgeConfig(updated); err != nil {
+		g.t.Fatal(err)
+	}
+	g.t.Cleanup(func() {
+		if err := g.ic.SetJudgeConfig(config); err != nil {
+			g.t.Errorf("restore judge configuration: %v", err)
+		}
+	})
+}
+
 // ctx is the context of a worker call of the task, gate on or off.
 func (g *gateDB) ctx(gate bool, wait time.Duration) context.Context {
 	ctx := intercept.WithTaskContext(context.Background(), g.task, "worker", nil)
@@ -506,6 +524,7 @@ func marker(t *testing.T) string {
 // it did before the gate existed, and the gate is never reached.
 func TestGateOffLeavesEveryBranchUnchanged(t *testing.T) {
 	g := newGateDB(t)
+	g.judgeOff()
 	deny, allow, ask := marker(t)+"-deny", marker(t)+"-allow", marker(t)+"-ask"
 	g.rule("deny", deny)
 	g.rule("allow", allow)
@@ -817,6 +836,7 @@ func TestAskAndUnpinnedTargetCreateOneRequest(t *testing.T) {
 // An ask without an unpinned target is the classic ask, unchanged.
 func TestAskAloneIsUnchanged(t *testing.T) {
 	g := newGateDB(t)
+	g.judgeOff()
 	m := marker(t)
 	askRule := g.rule("ask", m)
 	guard := NewWithInterceptor(g.ic)
@@ -866,6 +886,7 @@ func TestAskAloneIsUnchanged(t *testing.T) {
 // pin, changed address, denial, resolver failure, and the round that never waits.
 func TestTargetGateThroughHook(t *testing.T) {
 	g := newGateDB(t)
+	g.judgeOff()
 	guard := NewWithInterceptor(g.ic)
 	ctx := g.ctx(true, time.Minute)
 
@@ -959,6 +980,7 @@ func TestTargetGateThroughHook(t *testing.T) {
 // call must not block and must not open a request.
 func TestProxySetAfterApprovalNeitherBlocksNorAsks(t *testing.T) {
 	g := newGateDB(t)
+	g.judgeOff()
 	proxy := ""
 	g.ic.SetUpstreamProxyCheck(func() bool { return proxy != "" })
 	guard := NewWithInterceptor(g.ic)
@@ -1007,6 +1029,7 @@ func TestProxySetAfterApprovalNeitherBlocksNorAsks(t *testing.T) {
 // rows of the gate belong to the conversation.
 func TestTargetGateConversationScope(t *testing.T) {
 	g := newGateDB(t)
+	g.judgeOff()
 	conv, err := g.d.CreateConversation("assistant", "guard target gate", nil)
 	if err != nil {
 		t.Fatal(err)

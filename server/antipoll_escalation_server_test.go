@@ -104,8 +104,10 @@ func TestRunIntentPollLoopEmitsAskOperatorActivityAndPausesWithHandoffCause(t *t
 	}
 	t.Cleanup(func() { _ = m.pg.DeleteProfile(pid) })
 
+	targetGateOff := false // The local test server is synthetic; no approval UI is attached.
 	task, err := m.CreateTaskWithOptions("poll escalation", "Audit "+target.URL, db.TaskCreateOptions{
 		LLMProfileIDs: []int64{pid},
+		TargetGate:    &targetGateOff,
 	})
 	if err != nil {
 		t.Fatal(err)
