@@ -98,8 +98,17 @@ func (rs *RunnerServer) handleExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req ExecRequest
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
+		writeRunnerErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		return
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err == nil {
+			err = errors.New("multiple JSON values are not allowed")
+		}
 		writeRunnerErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}

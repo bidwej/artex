@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/idna"
 )
 
 // Metadata and reserved private prefixes denied by default unless explicitly
@@ -142,13 +144,14 @@ func NewEgressPolicy(taskID string, domains, cidrs []string, logger *EgressLogge
 		Logger: logger,
 	}
 	for _, d := range domains {
-		d = strings.ToLower(strings.TrimSpace(d))
-		d = strings.TrimPrefix(d, "*.")
-		d = strings.TrimPrefix(d, ".")
-		d = strings.TrimSuffix(d, ".")
-		if d != "" {
-			p.Domains = append(p.Domains, d)
+		d, err := normalizeScopeDomain(d)
+		if err != nil {
+			return nil, err
 		}
+		if d == "" {
+			continue
+		}
+		p.Domains = append(p.Domains, d)
 	}
 	for _, raw := range cidrs {
 		raw = strings.TrimSpace(raw)
@@ -173,6 +176,39 @@ func NewEgressPolicy(taskID string, domains, cidrs []string, logger *EgressLogge
 	return p, nil
 }
 
+func normalizeScopeDomain(raw string) (string, error) {
+	domain := strings.ToLower(strings.TrimSpace(raw))
+	if strings.HasPrefix(domain, "*.") {
+		domain = strings.TrimPrefix(domain, "*.")
+	} else if strings.HasPrefix(domain, ".") {
+		domain = strings.TrimPrefix(domain, ".")
+	}
+	domain = strings.TrimSuffix(domain, ".")
+	if domain == "" {
+		return "", nil
+	}
+	ascii, err := idna.Lookup.ToASCII(domain)
+	if err != nil {
+		return "", fmt.Errorf("invalid scope domain %q: %w", raw, err)
+	}
+	domain = strings.ToLower(ascii)
+	if len(domain) > 253 || net.ParseIP(domain) != nil {
+		return "", fmt.Errorf("invalid scope domain %q", raw)
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", fmt.Errorf("invalid scope domain %q", raw)
+		}
+		for i := 0; i < len(label); i++ {
+			ch := label[i]
+			if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') {
+				return "", fmt.Errorf("invalid scope domain %q", raw)
+			}
+		}
+	}
+	return domain, nil
+}
+
 // ParseCSV splits a comma-separated environment value into trimmed non-empty items.
 func ParseCSV(raw string) []string {
 	var out []string
@@ -186,7 +222,10 @@ func ParseCSV(raw string) []string {
 }
 
 func (p *EgressPolicy) domainAllowed(host string) bool {
-	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	h, err := normalizeScopeDomain(host)
+	if err != nil {
+		return false
+	}
 	if h == "" {
 		return false
 	}

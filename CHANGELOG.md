@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- **Sandbox scope changes revoke stale containers before execution.** On a
+  scope change or runner recovery, the old proxy and worker are removed before
+  resources are created for a new policy. Failed cleanup retains the container
+  ID and blocks execution; startup refuses to serve if prior containers cannot
+  be removed. Runner exec requests reject unknown fields, trailing JSON,
+  oversized bodies, ambiguous domains and oversized scope lists.
 - **ARTEX supply-chain regression guard**: CI rejects the known trojanized image names, the reported `verifyCaptcha` login hook and shell execution in authentication code; it also requires fork-owned GHCR images, source-built local Compose, build provenance/SBOM, and the isolated authenticated runner boundary. It prevents the removed Defender-flagged PHP2Shell PoCs from returning. The guard is targeted and does not certify arbitrary source or binaries.
 - **Fork-owned images and release links**: Docker Compose, release checks, the UI update banner and the backend update check now point to `bidwej/bidwej-artex` packages and releases rather than BaaRai artifacts.
 - **Fork safety defaults survive the upstream merge**: operator task and conversation target gates default on, built-in deny rules restore at startup, and egress enforcement defaults to `enforce` with the host-gateway bypass filter on.

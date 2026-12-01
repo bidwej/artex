@@ -17,6 +17,7 @@ import (
 type fakeDocker struct {
 	mu                   sync.Mutex
 	calls                []string
+	recoverContainers    []fakeDockerContainer
 	execStatus           int            // POST /containers/{id}/exec, 0 means 200
 	deleteCode           map[string]int // container name -> status, 0 means 204
 	networkCode          int            // 0 means 204
@@ -31,6 +32,11 @@ type fakeDocker struct {
 	streamStarted        bool
 }
 
+type fakeDockerContainer struct {
+	ID     string            `json:"Id"`
+	Labels map[string]string `json:"Labels"`
+}
+
 func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	f.mu.Lock()
@@ -38,6 +44,8 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 
 	switch {
+	case r.Method == http.MethodGet && p == "/containers/json":
+		_ = json.NewEncoder(w).Encode(f.recoverContainers)
 	case r.Method == http.MethodPost && strings.HasPrefix(p, "/containers/") && strings.HasSuffix(p, "/start"):
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && strings.HasPrefix(p, "/containers/") && strings.HasSuffix(p, "/exec"):
@@ -304,5 +312,111 @@ func TestDeleteTreatsAbsentResourcesAsSuccess(t *testing.T) {
 	}
 	if _, ok := b.tasks["t1"]; ok {
 		t.Fatal("Delete left the task in the map after proving every resource absent")
+	}
+}
+
+func TestScopeResetRemovesProxyBeforeWorkerAndForgetsOnlyRemovedResources(t *testing.T) {
+	f := &fakeDocker{}
+	b := newFakeDockerBackend(t, f)
+	tc := seedTask(b, "t1", "worker-1", "proxy-1", "artex-task-t1")
+	tc.scopeHash = "old-scope"
+
+	if err := b.resetTaskForScope(context.Background(), tc); err != nil {
+		t.Fatalf("resetTaskForScope: %v", err)
+	}
+	if tc.proxyID != "" || tc.workerID != "" || tc.scopeHash != "" {
+		t.Fatalf("scope reset retained old state: %+v", tc)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) != 2 || f.calls[0] != "DELETE /containers/proxy-1" || f.calls[1] != "DELETE /containers/worker-1" {
+		t.Fatalf("scope reset must revoke proxy tunnels before stopping the worker: %v", f.calls)
+	}
+}
+
+func TestScopeFingerprintDoesNotCollideOnSeparators(t *testing.T) {
+	first := scopeFingerprint([]string{"a,b"}, []string{"c|d"})
+	second := scopeFingerprint([]string{"a", "b"}, []string{"c", "d"})
+	if first == second {
+		t.Fatalf("distinct scope sets collided: %q", first)
+	}
+	if first != scopeFingerprint([]string{"a,b"}, []string{"c|d"}) {
+		t.Fatal("scope fingerprint is not stable")
+	}
+}
+
+func TestScopeResetRetainsFailedProxyForRetryButStillStopsWorker(t *testing.T) {
+	f := &fakeDocker{deleteCode: map[string]int{"proxy-1": http.StatusInternalServerError}}
+	b := newFakeDockerBackend(t, f)
+	tc := seedTask(b, "t1", "worker-1", "proxy-1", "artex-task-t1")
+	tc.scopeHash = "old-scope"
+
+	if err := b.resetTaskForScope(context.Background(), tc); err == nil {
+		t.Fatal("scope reset hid a proxy removal failure")
+	}
+	if tc.proxyID != "proxy-1" {
+		t.Fatalf("failed proxy removal lost its retry handle: %+v", tc)
+	}
+	if tc.workerID != "" {
+		t.Fatalf("scope reset left the old worker running after proxy removal failed: %+v", tc)
+	}
+	if tc.scopeHash != "old-scope" {
+		t.Fatalf("scope reset advanced the fingerprint after failed cleanup: %q", tc.scopeHash)
+	}
+}
+
+func TestScopeResetRetainsWorkerWhenWorkerRemovalFails(t *testing.T) {
+	f := &fakeDocker{deleteCode: map[string]int{"worker-1": http.StatusInternalServerError}}
+	b := newFakeDockerBackend(t, f)
+	tc := seedTask(b, "t1", "worker-1", "proxy-1", "artex-task-t1")
+	tc.scopeHash = "old-scope"
+
+	if err := b.resetTaskForScope(context.Background(), tc); err == nil {
+		t.Fatal("scope reset hid a worker removal failure")
+	}
+	if tc.proxyID != "" || tc.workerID != "worker-1" || tc.scopeHash != "old-scope" {
+		t.Fatalf("scope reset lost state needed for cleanup retry: %+v", tc)
+	}
+	if !f.seen("DELETE /containers/proxy-1") || !f.seen("DELETE /containers/worker-1") {
+		t.Fatalf("scope reset skipped cleanup attempts: %v", f.calls)
+	}
+}
+
+func TestRecoverRemovesPriorProxyAndWorkerBeforeServing(t *testing.T) {
+	f := &fakeDocker{recoverContainers: []fakeDockerContainer{
+		{ID: "worker-1", Labels: map[string]string{LabelManagedBy: ManagedByRunner, LabelTask: "t1", LabelComponent: ComponentWorker}},
+		{ID: "proxy-1", Labels: map[string]string{LabelManagedBy: ManagedByRunner, LabelTask: "t1", LabelComponent: ComponentProxy}},
+		{ID: "foreign-1", Labels: map[string]string{LabelManagedBy: "other", LabelTask: "t1", LabelComponent: ComponentWorker}},
+	}}
+	b := newFakeDockerBackend(t, f)
+
+	if n, err := b.Recover(context.Background()); err != nil || n != 1 {
+		t.Fatalf("Recover = (%d, %v), want one cleaned task", n, err)
+	}
+	if b.WorkerCount() != 0 {
+		t.Fatalf("Recover retained stale task resources: %d", b.WorkerCount())
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) != 3 || f.calls[0] != "GET /containers/json" || f.calls[1] != "DELETE /containers/proxy-1" || f.calls[2] != "DELETE /containers/worker-1" {
+		t.Fatalf("Recover did not remove managed proxy before worker: %v", f.calls)
+	}
+}
+
+func TestRecoverReturnsErrorAndRetainsFailedResourceHandle(t *testing.T) {
+	f := &fakeDocker{
+		recoverContainers: []fakeDockerContainer{
+			{ID: "worker-1", Labels: map[string]string{LabelManagedBy: ManagedByRunner, LabelTask: "t1", LabelComponent: ComponentWorker}},
+			{ID: "proxy-1", Labels: map[string]string{LabelManagedBy: ManagedByRunner, LabelTask: "t1", LabelComponent: ComponentProxy}},
+		},
+		deleteCode: map[string]int{"proxy-1": http.StatusInternalServerError},
+	}
+	b := newFakeDockerBackend(t, f)
+
+	if n, err := b.Recover(context.Background()); err == nil || n != 1 {
+		t.Fatalf("Recover = (%d, %v), want cleanup error for one task", n, err)
+	}
+	if b.tasks["t1"] == nil || b.tasks["t1"].proxyID != "proxy-1" || b.tasks["t1"].workerID != "" {
+		t.Fatalf("Recover lost the failed proxy handle or retained the removed worker: %+v", b.tasks["t1"])
 	}
 }

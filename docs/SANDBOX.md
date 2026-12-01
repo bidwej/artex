@@ -1,6 +1,6 @@
-# ARTEX Sandbox MVP (`docker-compose.sandbox.yml`)
+# Per-task execution sandbox
 
-The sandbox overlay separates the privileged **panel** (`artex`, holding
+The default Compose deployment separates the privileged **panel** (`artex`, holding
 PostgreSQL credentials, `jwt.key`, `secret.key`, `config.json`, and LLM keys)
 from disposable per-task **worker** containers (`artex-worker:local`).
 
@@ -55,6 +55,21 @@ docker compose -f docker-compose.ghcr.yml up -d
 `docker-compose.sandbox.yml` is kept as a compatibility overlay; it is no longer
 required.
 
+## Boundary and remaining risk
+
+The worker is a container isolation boundary, not a virtual machine. It shares
+the host kernel, and the trusted `artex-runner` has access to the Docker daemon
+socket so it can create and remove workers. A compromise of the runner or the
+host container engine can therefore reach the host. Keep the runner private to
+the panel's internal network, protect its bearer token, and do not expose it to
+workers or untrusted networks.
+
+The worker boundary covers Bash, custom command, and custom script execution.
+Some integrations and network-capable tools still execute in or connect from
+the panel process; their task-scope checks are separate controls and do not
+turn the whole panel into a network-isolated sandbox. ARTEX remains unapproved
+for homelab use until the independent review and gates in ADR-0001 are complete.
+
 ## Breaking change: `ARTEX_SANDBOX=required` by default
 
 Starting with this release, `ARTEX_SANDBOX` defaults to **`required`**. If
@@ -71,6 +86,14 @@ ARTEX_SANDBOX=off
 ## Security Hardening Notes
 
 ### Worker cleanup after execution errors
+
+When a task's approved egress scope changes, the runner removes the previous
+egress proxy and worker before creating resources for the new scope. On runner
+startup, any containers left by the previous process are removed because their
+scope fingerprint is no longer trusted. If Docker cannot prove a container is
+gone, the runner keeps its ID and refuses to serve or execute so stale egress
+policy cannot be silently reused. The task workspace remains on disk and is
+mounted into fresh containers when execution resumes.
 
 Command timeout, cancellation or a broken execution stream removes the worker
 container that ran the command. The runner also removes it when Docker cannot

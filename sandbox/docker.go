@@ -3,7 +3,9 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -154,8 +156,10 @@ func (b *DockerBackend) WorkerCount() int {
 	return len(b.tasks)
 }
 
-// Recover discovers existing runner-created containers by label on startup.
-// It strictly filters by artex.managed_by=artex-runner so it never adopts foreign containers.
+// Recover removes containers left by a previous runner process. A recovered
+// proxy has no trusted in-memory scope fingerprint, so keeping it live could
+// preserve egress after scope revocation. Only containers carrying the runner's
+// management label and a valid task/component label are considered.
 func (b *DockerBackend) Recover(ctx context.Context) (int, error) {
 	filters, _ := json.Marshal(map[string][]string{
 		"label": {LabelManagedBy + "=" + ManagedByRunner},
@@ -177,8 +181,13 @@ func (b *DockerBackend) Recover(ctx context.Context) (int, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 		return 0, err
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	type recoveredContainer struct {
+		taskID    string
+		id        string
+		component string
+	}
+	var recovered []recoveredContainer
+	tasks := make(map[string]*taskContainers)
 	for _, c := range list {
 		if c.Labels[LabelManagedBy] != ManagedByRunner {
 			continue
@@ -187,19 +196,61 @@ func (b *DockerBackend) Recover(ctx context.Context) (int, error) {
 		if ValidateTaskID(tid) != nil {
 			continue
 		}
-		tc := b.tasks[tid]
+		component := c.Labels[LabelComponent]
+		if component != ComponentWorker && component != ComponentProxy {
+			continue
+		}
+		tc := tasks[tid]
 		if tc == nil {
 			tc = &taskContainers{taskID: tid, netName: b.cfg.TaskNetPrefix + tid}
-			b.tasks[tid] = tc
+			tasks[tid] = tc
 		}
-		switch c.Labels[LabelComponent] {
+		switch component {
 		case ComponentWorker:
 			tc.workerID = c.ID
 		case ComponentProxy:
 			tc.proxyID = c.ID
 		}
+		recovered = append(recovered, recoveredContainer{taskID: tid, id: c.ID, component: component})
 	}
-	return len(b.tasks), nil
+	// Stop proxy tunnels before the workers. This applies on every runner
+	// restart, including recovery after an operator has changed task scope.
+	sort.Slice(recovered, func(i, j int) bool {
+		if recovered[i].component != recovered[j].component {
+			return recovered[i].component == ComponentProxy
+		}
+		if recovered[i].taskID != recovered[j].taskID {
+			return recovered[i].taskID < recovered[j].taskID
+		}
+		return recovered[i].id < recovered[j].id
+	})
+	cctx, cancel := cleanupContext(ctx)
+	defer cancel()
+	var errs []error
+	for _, c := range recovered {
+		if err := b.removeContainer(cctx, c.id); err != nil {
+			errs = append(errs, fmt.Errorf("remove recovered %s for task %s: %w", c.component, c.taskID, err))
+			continue
+		}
+		tc := tasks[c.taskID]
+		if c.component == ComponentProxy && tc.proxyID == c.id {
+			tc.proxyID = ""
+		}
+		if c.component == ComponentWorker && tc.workerID == c.id {
+			tc.workerID = ""
+		}
+	}
+	if len(errs) != 0 {
+		b.mu.Lock()
+		for taskID, tc := range tasks {
+			if tc.proxyID != "" || tc.workerID != "" {
+				b.tasks[taskID] = tc
+			}
+		}
+		b.mu.Unlock()
+		return len(tasks), errors.Join(errs...)
+	}
+	return len(tasks), nil
 }
 
 func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal bool, taskID string) error {
@@ -435,7 +486,21 @@ func scopeFingerprint(domains, cidrs []string) string {
 	c := append([]string(nil), cidrs...)
 	sort.Strings(d)
 	sort.Strings(c)
-	return strings.Join(d, ",") + "|" + strings.Join(c, ",")
+	encoded := make([]byte, 0)
+	appendList := func(label byte, values []string) {
+		encoded = append(encoded, label)
+		encoded = strconv.AppendInt(encoded, int64(len(values)), 10)
+		encoded = append(encoded, ';')
+		for _, value := range values {
+			encoded = strconv.AppendInt(encoded, int64(len(value)), 10)
+			encoded = append(encoded, ':')
+			encoded = append(encoded, value...)
+		}
+	}
+	appendList('d', d)
+	appendList('c', c)
+	digest := sha256.Sum256(encoded)
+	return hex.EncodeToString(digest[:])
 }
 
 func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDomains, scopeCIDRs []string) (*taskContainers, error) {
@@ -461,16 +526,29 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 	proxyName := "artex-egress-" + taskID
 	workerName := "artex-worker-" + taskID
 	sh := scopeFingerprint(scopeDomains, scopeCIDRs)
+	if tc.scopeHash != sh {
+		// Recovered containers have no in-memory scope fingerprint. Treat them
+		// like a policy change: terminate the old proxy and worker before
+		// creating resources with the newly approved scope. Reusing a proxy
+		// would let long-lived tunnels outlive an operator's scope revocation.
+		if err := b.resetTaskForScope(ctx, tc); err != nil {
+			return nil, fmt.Errorf("revoke previous sandbox scope for task %s: %w", taskID, err)
+		}
+	}
 
 	if tc.scopeHash == sh {
 		proxyOK := tc.proxyID != "" && b.startContainer(ctx, tc.proxyID) == nil
 		if !proxyOK && tc.proxyID != "" {
-			b.removeContainer(ctx, tc.proxyID)
+			if err := b.removeContainerWithCleanup(ctx, tc.proxyID); err != nil {
+				return nil, fmt.Errorf("remove unavailable egress proxy for task %s: %w", taskID, err)
+			}
 			tc.proxyID = ""
 		}
 		workerOK := tc.workerID != "" && b.startContainer(ctx, tc.workerID) == nil
 		if !workerOK && tc.workerID != "" {
-			b.removeContainer(ctx, tc.workerID)
+			if err := b.removeContainerWithCleanup(ctx, tc.workerID); err != nil {
+				return nil, fmt.Errorf("remove unavailable worker for task %s: %w", taskID, err)
+			}
 			tc.workerID = ""
 		}
 		if proxyOK && workerOK {
@@ -503,7 +581,9 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 
 	// Recreate proxy if missing or scope changed.
 	if tc.proxyID == "" || tc.scopeHash != sh {
-		b.removeContainer(ctx, proxyName)
+		if err := b.removeContainerWithCleanup(ctx, proxyName); err != nil {
+			return nil, fmt.Errorf("remove stale egress proxy for task %s: %w", taskID, err)
+		}
 		proxySpec := map[string]any{
 			"Image": b.cfg.ProxyImage,
 			"User":  fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
@@ -535,21 +615,23 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 		if err != nil {
 			return nil, err
 		}
+		// Track immediately. If network attachment or startup fails and Docker
+		// also refuses cleanup, a retry must still know the container exists.
+		tc.proxyID = pid
 		if err := b.connectNetwork(ctx, b.cfg.EgressNet, pid); err != nil {
-			b.removeContainer(ctx, pid)
-			return nil, err
+			return nil, errors.Join(err, b.cleanupCreatedContainer(ctx, &tc.proxyID, pid))
 		}
 		if err := b.startContainer(ctx, pid); err != nil {
-			b.removeContainer(ctx, pid)
-			return nil, err
+			return nil, errors.Join(err, b.cleanupCreatedContainer(ctx, &tc.proxyID, pid))
 		}
-		tc.proxyID = pid
 		tc.scopeHash = sh
 	}
 
 	// Create worker container strictly matching CONTRACT.md §4.
 	if tc.workerID == "" {
-		b.removeContainer(ctx, workerName)
+		if err := b.removeContainerWithCleanup(ctx, workerName); err != nil {
+			return nil, fmt.Errorf("remove stale worker for task %s: %w", taskID, err)
+		}
 		proxyURL := fmt.Sprintf("http://%s:%d", proxyName, DefaultProxyPort)
 		socksURL := fmt.Sprintf("socks5h://%s:%d", proxyName, DefaultSocksPort)
 		workerSpec := map[string]any{
@@ -595,14 +677,58 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 		if err != nil {
 			return nil, err
 		}
-		if err := b.startContainer(ctx, wid); err != nil {
-			b.removeContainer(ctx, wid)
-			return nil, err
-		}
 		tc.workerID = wid
+		if err := b.startContainer(ctx, wid); err != nil {
+			return nil, errors.Join(err, b.cleanupCreatedContainer(ctx, &tc.workerID, wid))
+		}
 	}
 
 	return tc, nil
+}
+
+// resetTaskForScope revokes all resources created under a previous or unknown
+// scope. It is called with tc.cleanupMu held. The proxy is removed first so
+// existing tunnels are torn down before the worker is stopped. Failed removals
+// retain their IDs, making the failure visible and retryable.
+func (b *DockerBackend) resetTaskForScope(ctx context.Context, tc *taskContainers) error {
+	cctx, cancel := cleanupContext(ctx)
+	defer cancel()
+	var errs []error
+	if tc.proxyID != "" {
+		if err := b.removeContainer(cctx, tc.proxyID); err != nil {
+			errs = append(errs, fmt.Errorf("remove previous proxy %s: %w", tc.proxyID, err))
+		} else {
+			tc.proxyID = ""
+		}
+	}
+	if tc.workerID != "" {
+		if err := b.removeContainer(cctx, tc.workerID); err != nil {
+			errs = append(errs, fmt.Errorf("remove previous worker %s: %w", tc.workerID, err))
+		} else {
+			tc.workerID = ""
+		}
+	}
+	if len(errs) != 0 {
+		return errors.Join(errs...)
+	}
+	tc.scopeHash = ""
+	return nil
+}
+
+func (b *DockerBackend) removeContainerWithCleanup(ctx context.Context, idOrName string) error {
+	cctx, cancel := cleanupContext(ctx)
+	defer cancel()
+	return b.removeContainer(cctx, idOrName)
+}
+
+func (b *DockerBackend) cleanupCreatedContainer(ctx context.Context, trackedID *string, id string) error {
+	if err := b.removeContainerWithCleanup(ctx, id); err != nil {
+		return fmt.Errorf("cleanup created container %s: %w", id, err)
+	}
+	if *trackedID == id {
+		*trackedID = ""
+	}
+	return nil
 }
 
 // Exec runs req.Argv directly inside the task's worker container via /usr/local/bin/artex-exec-wrap

@@ -99,6 +99,12 @@ func ValidateExecRequest(req *ExecRequest) error {
 	if req.TimeoutMS == 0 {
 		req.TimeoutMS = DefaultTimeoutMS
 	}
+	if len(req.ScopeDomains) > 4096 || len(req.ScopeCIDRs) > 4096 {
+		return fmt.Errorf("%w: egress scope has too many entries", ErrBadRequest)
+	}
+	if _, err := NewEgressPolicy("", req.ScopeDomains, req.ScopeCIDRs, nil); err != nil {
+		return fmt.Errorf("%w: invalid egress scope: %v", ErrBadRequest, err)
+	}
 	if strings.TrimSpace(req.Workdir) == "" {
 		req.Workdir = "/workspace"
 	} else {

@@ -164,6 +164,36 @@ func TestRunnerHTTPAuthAndEndpoints(t *testing.T) {
 	}
 }
 
+func TestRunnerExecRejectsUnknownFieldsTrailingJSONAndOversizedBody(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{name: "unknown field", body: `{"argv":["id"],"docker_options":{"privileged":true}}`},
+		{name: "multiple JSON values", body: `{"argv":["id"]} {"argv":["id"]}`},
+		{name: "ambiguous egress scope", body: `{"argv":["id"],"scope_domains":["allowed.example,evil.example"]}`},
+		{name: "oversized body", body: `{"argv":["` + strings.Repeat("x", (1<<20)+1) + `"]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fb := newFakeBackend()
+			rs, err := NewRunnerServer("runner-token", "test-v1", fb)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/v1/tasks/42/exec", strings.NewReader(tc.body))
+			req.Header.Set("Authorization", "Bearer runner-token")
+			rec := httptest.NewRecorder()
+			rs.Handler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusBadRequest, rec.Body.String())
+			}
+			if got := fb.WorkerCount(); got != 0 {
+				t.Fatalf("invalid request reached backend and created %d worker(s)", got)
+			}
+		})
+	}
+}
+
 func TestEgressPolicyAndProxyAllowDenyAndDNSPinning(t *testing.T) {
 	logFile := filepath.Join(t.TempDir(), "egress.jsonl")
 	var stdoutBuf bytes.Buffer
@@ -296,6 +326,31 @@ func TestEgressPolicyAndProxyAllowDenyAndDNSPinning(t *testing.T) {
 	}
 	if !strings.Contains(string(rawLog), `"decision":"allow"`) || !strings.Contains(string(rawLog), `"decision":"deny"`) {
 		t.Fatalf("egress.jsonl missing allow/deny records:\n%s", rawLog)
+	}
+}
+
+func TestNewEgressPolicyRejectsAmbiguousScopeDomains(t *testing.T) {
+	for _, domain := range []string{
+		"allowed.example,evil.example",
+		"bad..example",
+		"-bad.example",
+		"bad-.example",
+		"bad_name.example",
+		"*.allowed.*.example",
+	} {
+		if _, err := NewEgressPolicy("task", []string{domain}, nil, nil); err == nil {
+			t.Errorf("NewEgressPolicy accepted malformed scope domain %q", domain)
+		}
+	}
+	if _, err := NewEgressPolicy("task", []string{"*.allowed.example."}, nil, nil); err != nil {
+		t.Fatalf("valid wildcard domain rejected: %v", err)
+	}
+	idnPolicy, err := NewEgressPolicy("task", []string{"bücher.example"}, nil, nil)
+	if err != nil {
+		t.Fatalf("valid IDN scope rejected: %v", err)
+	}
+	if !idnPolicy.domainAllowed("xn--bcher-kva.example") || !idnPolicy.domainAllowed("bücher.example") {
+		t.Fatal("IDN scope did not match its Unicode and ASCII host forms")
 	}
 }
 

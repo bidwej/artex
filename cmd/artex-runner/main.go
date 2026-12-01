@@ -53,9 +53,9 @@ func main() {
 	defer stop()
 
 	if n, err := backend.Recover(ctx); err != nil {
-		log.Printf("[runner] startup container recovery warning: %v", err)
+		log.Fatalf("[runner] startup cleanup of %d prior task resource set(s) failed; refusing to serve: %v", n, err)
 	} else {
-		log.Printf("[runner] recovered %d managed task container(s) by label", n)
+		log.Printf("[runner] removed stale containers from %d prior task resource set(s)", n)
 	}
 
 	rs, err := sandbox.NewRunnerServer(token, version, backend)
@@ -66,6 +66,8 @@ func main() {
 		Addr:              addr,
 		Handler:           rs.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+		IdleTimeout:       60 * time.Second,
 	}
 	go func() {
 		log.Printf("[runner] listening on %s (version=%s)", addr, version)
