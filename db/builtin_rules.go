@@ -5,6 +5,14 @@ import (
 	"log"
 )
 
+// recursiveForceDeletePattern catches recursive and force flags whether they
+// are combined or separated (for example, `rm -r -f /`).
+const recursiveForceDeletePattern = `(?i)\brm\b.{0,80}(?:-[a-z]*(?:r[a-z]*f|f[a-z]*r)[a-z]*|-[a-z]*r[a-z]*(?:\s+-+[a-z][a-z-]*)*?\s+-+[a-z]*f[a-z]*|-[a-z]*f[a-z]*(?:\s+-+[a-z][a-z-]*)*?\s+-+[a-z]*r[a-z]*|--recursive|--no-preserve-root)`
+
+// destructiveSystemCommandsPattern is the corrected v2 destructive-command
+// rule; its recursive-force-delete branch also catches separated short flags.
+const destructiveSystemCommandsPattern = `(?i)\b(?:rm\s+(?:-[a-z]*(?:r[a-z]*f|f[a-z]*r)[a-z]*|-[a-z]*r[a-z]*(?:\s+-+[a-z][a-z-]*)*?\s+-+[a-z]*f[a-z]*|-[a-z]*f[a-z]*(?:\s+-+[a-z][a-z-]*)*?\s+-+[a-z]*r[a-z]*)\s+/|mkfs|dd\s+if=|:\(\)\s*\{|shutdown|reboot|>\s*/dev/sd)`
+
 // builtinInterceptRule is the platform-owned definition of one seeded
 // intercept rule. The seed field records which one-time seed inserts it (v1,
 // v2 or v3); the seeds stay flag-gated so user edits are not overwritten by
@@ -32,7 +40,7 @@ func builtinInterceptRuleDefs() []builtinInterceptRule {
 		// ── v1: system-destructive commands (priority 100) ────────────────
 		{seed: "v1", name: "[built-in] Recursive force delete rm -rf",
 			target: "tool_input", typ: "regex",
-			pattern: `(?i)\brm\b.{0,80}(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|--recursive|--no-preserve-root)`,
+			pattern: recursiveForceDeletePattern,
 			action:  "deny", priority: 100, enabled: true,
 			message: "Recursive force delete is forbidden (rm -rf / rm --recursive); it can permanently damage the system or the target machine environment"},
 		{seed: "v1", name: "[built-in] Delete critical system directories",
@@ -120,7 +128,7 @@ func builtinInterceptRuleDefs() []builtinInterceptRule {
 		// ── v2 ────────────────────────────────────────────────────────────
 		{seed: "v2", name: "[built-in] Destructive system commands",
 			target: "tool_input", typ: "regex",
-			pattern: `(?i)\b(rm\s+-rf\s+/|mkfs|dd\s+if=|:\(\)\s*\{|shutdown|reboot|>\s*/dev/sd)`,
+			pattern: destructiveSystemCommandsPattern,
 			action:  "deny", priority: 100, enabled: true,
 			message: "Destructive command rejected (rm -rf / / mkfs / dd / fork bomb / shutdown-reboot / overwriting disk devices)"},
 		// The exfil rule ships DISABLED: its curl/wget/nc pipe pattern

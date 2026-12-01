@@ -57,6 +57,8 @@ This skill **only performs API / parameter-surface reconnaissance**; it is not t
 | Run mode | Engine | Best for |
 |---|---|---|
 | **depth** | `runtime_harvest.js` (Puppeteer) | API inventory, METHOD/params/response bodies, WS/SSE, reproducible batch runs |
+
+The API-recon runtime requires Node.js 22.12.0 or newer. Install its pinned dependencies from `scripts/` with `npm ci` before running `runtime_harvest.js`.
 | **coverage** | browser + `preload.js` | Clicking tabs/modals/tables for deeper feature coverage |
 | **both** | depth then coverage | Most complete, most time-consuming |
 
@@ -296,7 +298,7 @@ Set `"runtimeMode": "depth" | "coverage" | "both"` in `config.json` (template in
 Verify: `window.__API_RECON_PRELOAD__` exists; business paths do not fall back to `/login`.
 
 ```bash
-cd recon && npm install
+cd recon && npm ci --ignore-scripts
 node runtime_harvest.js config.json
 ```
 

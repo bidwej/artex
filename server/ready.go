@@ -76,5 +76,5 @@ func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
 	if ready {
 		status = http.StatusOK
 	}
-	writeJSON(w, status, map[string]bool{"ready": ready})
+	writeJSON(w, status, readyResponse{Ready: ready})
 }

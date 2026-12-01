@@ -26,7 +26,7 @@ func (s *Server) listGoals(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"goals": goalDTOs(goals)})
+	writeJSON(w, 200, responselistGoals{Goals: goalDTOs(goals)})
 }
 
 // addGoal manually adds one goal: persist it (under the task root's spawns edge) → record
@@ -47,7 +47,7 @@ func (s *Server) addGoal(w http.ResponseWriter, r *http.Request) {
 		Text      string `json:"text"`
 		VulnClass string `json:"vulnclass"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &body); err != nil {
 		writeErr(w, 400, "invalid JSON")
 		return
 	}
@@ -101,7 +101,7 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 		Text      string `json:"text"`
 		VulnClass string `json:"vulnclass"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &body); err != nil {
 		writeErr(w, 400, "invalid JSON")
 		return
 	}
@@ -168,5 +168,5 @@ func (s *Server) deleteGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t.NotifyGoalDeleted(text) // record a "human deleted the goal: …" trigger and wake the planner (task not revived)
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }

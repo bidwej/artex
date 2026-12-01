@@ -28,8 +28,8 @@ type Asset struct {
 	Port       *int    `json:"port,omitempty"`
 	ICP        string  `json:"icp,omitempty"`
 	// ip fields
-	BoundDomains []string         `json:"bound_domains,omitempty"`
-	OpenPorts    []map[string]any `json:"open_ports,omitempty"`
+	BoundDomains []string      `json:"bound_domains,omitempty"`
+	OpenPorts    []PortService `json:"open_ports,omitempty"`
 	// subdomain fields
 	RecordType  string   `json:"record_type,omitempty"`
 	RecordValue []string `json:"record_value,omitempty"`
@@ -40,24 +40,24 @@ type Asset struct {
 	AppDescription string `json:"app_description,omitempty"`
 	AppICP         string `json:"app_icp,omitempty"`
 	// service fields
-	URL           string           `json:"url,omitempty"`
-	ServiceType   string           `json:"service_type,omitempty"`
-	ServiceName   string           `json:"service_name,omitempty"`
-	FaviconMMH3   string           `json:"favicon_mmh3,omitempty"`
-	StatusCode    *int             `json:"status_code,omitempty"`
-	ContentLength *int64           `json:"content_length,omitempty"`
-	PageTitle     string           `json:"page_title,omitempty"`
-	Technologies  []string         `json:"technologies,omitempty"`
-	Auth          []map[string]any `json:"auth,omitempty"`
+	URL           string     `json:"url,omitempty"`
+	ServiceType   string     `json:"service_type,omitempty"`
+	ServiceName   string     `json:"service_name,omitempty"`
+	FaviconMMH3   string     `json:"favicon_mmh3,omitempty"`
+	StatusCode    *int       `json:"status_code,omitempty"`
+	ContentLength *int64     `json:"content_length,omitempty"`
+	PageTitle     string     `json:"page_title,omitempty"`
+	Technologies  []string   `json:"technologies,omitempty"`
+	Auth          []AuthItem `json:"auth,omitempty"`
 	// endpoint fields
-	Method string           `json:"method,omitempty"`
-	Params []map[string]any `json:"params,omitempty"`
+	Method string      `json:"method,omitempty"`
+	Params []ParamItem `json:"params,omitempty"`
 	// meta
-	Extra             map[string]any `json:"extra,omitempty"`
-	LastSeen          string         `json:"last_seen"`
-	TaskSource        string         `json:"task_source,omitempty"`
-	TaskSourceSummary string         `json:"task_source_summary,omitempty"`
-	TaskSourceNodeID  *int64         `json:"task_source_node_id,omitempty"`
+	Extra             json.RawMessage `json:"extra,omitempty"`
+	LastSeen          string          `json:"last_seen"`
+	TaskSource        string          `json:"task_source,omitempty"`
+	TaskSourceSummary string          `json:"task_source_summary,omitempty"`
+	TaskSourceNodeID  *int64          `json:"task_source_node_id,omitempty"`
 }
 
 // AuthItem is one entry in the auth array.
@@ -215,13 +215,13 @@ func parseURL(raw string) (domain string, port int, serviceName string) {
 	return
 }
 
-func marshalJSONBArray(items []map[string]any) (string, error) {
+func marshalJSONBArray[T any](items []T) (string, error) {
 	if len(items) == 0 {
 		return "{}", nil
 	}
 	parts := make([]string, len(items))
-	for i, m := range items {
-		b, err := json.Marshal(m)
+	for i, item := range items {
+		b, err := json.Marshal(item)
 		if err != nil {
 			return "", err
 		}
@@ -248,11 +248,7 @@ func marshalStringArray(items []string) string {
 }
 
 func marshalPortServices(ps []PortService) (string, error) {
-	items := make([]map[string]any, len(ps))
-	for i, p := range ps {
-		items[i] = map[string]any{"port": p.Port, "service": p.Service}
-	}
-	return marshalJSONBArray(items)
+	return marshalJSONBArray(ps)
 }
 
 // nullableInt64 returns sql.NullInt64.
@@ -429,7 +425,7 @@ func (s *AssetStore) AppendIPPort(ipStr string, port int, serviceName string) er
 	if ipStr == "" || port == 0 {
 		return nil
 	}
-	entry, _ := json.Marshal(map[string]any{"port": port, "service": serviceName})
+	entry, _ := json.Marshal(PortService{Port: port, Service: serviceName})
 	_, err := s.db.Exec(`
 UPDATE assets SET
     open_ports = (
@@ -696,7 +692,7 @@ type UpsertHTTPServiceReq struct {
 	ContentLength *int64
 	PageTitle     string
 	FaviconMMH3   string
-	Auth          []map[string]any
+	Auth          []AuthItem
 	IP            string // optional, from async DNS
 	TaskID        int64
 }
@@ -835,7 +831,7 @@ type UpsertOtherServiceReq struct {
 	IP          string
 	Port        int
 	ServiceName string
-	Auth        []map[string]any
+	Auth        []AuthItem
 	TaskID      int64
 }
 
@@ -976,7 +972,7 @@ func (s *AssetStore) linkHostAssets(domain, rootDomain string, taskID int64) {
 type UpsertEndpointReq struct {
 	URL    string
 	Method string
-	Params []map[string]any
+	Params []ParamItem
 	IP     string // optional
 	TaskID int64
 }
@@ -1551,7 +1547,7 @@ func scanAssets(rows *sql.Rows) ([]*Asset, error) {
 			_ = json.Unmarshal(paramsRaw, &a.Params)
 		}
 		if len(extraRaw) > 0 {
-			_ = json.Unmarshal(extraRaw, &a.Extra)
+			a.Extra = append(json.RawMessage(nil), extraRaw...)
 		}
 		out = append(out, a)
 	}

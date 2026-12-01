@@ -26,5 +26,5 @@ func (s *Server) skillGaps(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "skill gap query failed")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"gaps": gaps, "count": len(gaps)})
+	writeJSON(w, 200, responseskillGaps{Gaps: gaps, Count: len(gaps)})
 }

@@ -375,6 +375,8 @@ func TestNotifyChannelAPICreateValidation(t *testing.T) {
 		{"missing name", map[string]any{"kind": notify.KindDingTalk, "config": map[string]any{"webhook": "https://e.com/h"}}, "channel name is required"},
 		{"missing webhook", map[string]any{"name": "x", "kind": notify.KindDingTalk, "config": map[string]any{}}, "Webhook"},
 		{"invalid webhook scheme", map[string]any{"name": "x", "kind": notify.KindDingTalk, "config": map[string]any{"webhook": "file:///etc/passwd"}}, "invalid Webhook address"},
+		{"unknown config field", map[string]any{"name": "x", "kind": notify.KindDingTalk, "config": map[string]any{"webhook": "https://e.com/h", "unknown": true}}, "unknown field"},
+		{"config field belongs to another channel", map[string]any{"name": "x", "kind": notify.KindDingTalk, "config": map[string]any{"webhook": "https://e.com/h", "chat_id": "123"}}, "not valid for dingtalk"},
 		{"invalid mode", map[string]any{"name": "x", "kind": notify.KindDingTalk, "mode": "sometimes", "config": map[string]any{"webhook": "https://e.com/h"}}, "invalid delivery mode"},
 	}
 	for _, tc := range cases {
@@ -684,11 +686,11 @@ func TestNotifyMetaAndSettingsRoundTrip(t *testing.T) {
 		f.pg.Exec(`DELETE FROM settings WHERE key IN ($1,$2)`, settingNotifyPublicBaseURL, settingNotifyDigestMinutes)
 	})
 	payload := f.s.settingsPayload()
-	if payload["notify_public_base_url"] != "https://artex.example.com" {
-		t.Fatalf("back-link address was not normalized: %v", payload["notify_public_base_url"])
+	if payload.NotifyPublicBaseURL != "https://artex.example.com" {
+		t.Fatalf("back-link address was not normalized: %v", payload.NotifyPublicBaseURL)
 	}
-	if payload["notify_digest_interval_min"] != 15 {
-		t.Fatalf("digest interval did not take effect: %v", payload["notify_digest_interval_min"])
+	if payload.NotifyDigestIntervalMin != 15 {
+		t.Fatalf("digest interval did not take effect: %v", payload.NotifyDigestIntervalMin)
 	}
 
 	// Invalid values should be rejected.
@@ -717,9 +719,9 @@ func TestNotifyLimitSettingsRoundTrip(t *testing.T) {
 	expect := func(step string, summary, assets int) {
 		t.Helper()
 		payload := f.s.settingsPayload()
-		if payload["notify_summary_max_runes"] != summary || payload["notify_assets_max_shown"] != assets {
+		if payload.NotifySummaryMaxRunes != summary || payload.NotifyAssetsMaxShown != assets {
 			t.Fatalf("%s: settings payload should report %d / %d, got %v / %v", step, summary, assets,
-				payload["notify_summary_max_runes"], payload["notify_assets_max_shown"])
+				payload.NotifySummaryMaxRunes, payload.NotifyAssetsMaxShown)
 		}
 		if got := notifyLimits(f.pg); got != (notify.Limits{SummaryRunes: summary, AssetsShown: assets}) {
 			t.Fatalf("%s: the delivery engine should read %d / %d, got %+v", step, summary, assets, got)

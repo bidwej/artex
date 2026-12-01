@@ -48,14 +48,30 @@ but cannot prove the binary was clean or certify any image. Do not use the
 `tomicdd/artex` or `congdonglinux/artex` images, or any unverified image.
 [CSA incident report](https://labs.cloudsecurityalliance.org/research/csa-research-note-trojanized-offensive-ai-tooling-20261106-c/)
 
+## Supply-chain regression guard
+
+`scripts/security/check_artex_supply_chain.py` runs on every CI event and in
+`scripts/verify.sh`. It blocks the known backdoored image names in source,
+build, deployment, and operator documentation; rejects the reported
+`verifyCaptcha` marker and shell execution in the login handler; and requires
+the checkout-built image path, this fork's GHCR image, and release provenance
+and SBOM generation. Its tests exercise each known indicator without running
+ARTEX or Docker.
+
+This is a targeted regression guard, not a general malware detector and not a
+binary-signing or provenance verification system. A clean result does not
+certify upstream source, prebuilt binaries, or images. Build from this reviewed
+checkout unless a release's source and artifact provenance have been
+independently verified.
+
 ## Dependency findings and fixes
 
 Local audits (govulncheck, npm audit, Betterleaks) drove the findings below.
 GitHub Dependabot alerts and automated security fixes are enabled on the fork,
 and `.github/dependabot.yml` is on `main` for weekly Go, npm, Docker, and
 GitHub Actions update PRs. GitHub's separate version-updates setting for forks
-is enabled. eai-core supplies the pinned Betterleaks wrapper and generated
-Forgejo scanner workflow; it is not added as a project dependency of this
+is enabled. The pinned Betterleaks wrapper and generated Forgejo scanner
+workflow provide secret scanning without adding a scanner dependency to this
 Go/TypeScript repository.
 
 - Go: `govulncheck@v1.10.0` initially reported reachable module and Go
@@ -77,7 +93,7 @@ Go/TypeScript repository.
   `npm audit --package-lock-only` reported **0 vulnerabilities**, and
   GitHub's Dependabot alerts API now reports **0 open alerts**. The push
   notification still showed the pre-refresh count.
-- Secrets: the eai-core `eai secret-scan dir` wrapper reported secret-shaped
+- Secrets: the pinned secret-scanning wrapper reported secret-shaped
   sample values in examples and test fixtures. Example passwords were cleared
   and the fixtures now use dummy values. Six exact Betterleaks fingerprints
   remain allowlisted in the fork's own `.betterleaksignore` because those tests
@@ -154,10 +170,12 @@ Any fixes must be reviewed and scanned again before use.
 - `npm audit`: **0 vulnerabilities**.
 - `npm audit --package-lock-only` in `skills/api-recon/scripts`: **0
   vulnerabilities**.
-- `eai secret-scan dir .` from the fork's root: **clean**, with six exact
-  test-fixture fingerprints allowlisted in the fork's `.betterleaksignore`.
-- `eai secret-scan history`: **clean** after nine exact historical fingerprints
-  for local benchmark, documentation, and test examples were allowlisted.
+- The configured directory secret scan from the fork's root: **clean**, with
+  six exact test-fixture fingerprints allowlisted in the fork's
+  `.betterleaksignore`.
+- The configured Git history secret scan: **clean** after nine exact
+  historical fingerprints for local benchmark, documentation, and test
+  examples were allowlisted.
 - A prior review found two assertions stale after replacing credential-like
   fixtures. The mask fixture now echoes its stored dummy token, and the search
   test now looks for a substring in its dummy fixture. These fixes have not
@@ -174,5 +192,5 @@ Any fixes must be reviewed and scanned again before use.
   so its configured weekly update PRs are active.
 - Betterleaks is checked in through the generated Forgejo history-scan
   workflow. Current-directory, staged-content, and full-history scans passed
-  through the eai-core `eai secret-scan` wrapper. ARTEX does not vendor eai-core
-  or add it as a project dependency.
+  through the configured secret-scanning wrapper. ARTEX does not vendor that
+  wrapper or add it as a project dependency.

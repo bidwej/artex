@@ -103,23 +103,23 @@ type assetInputItem struct {
 	CompanyID   *int64 `json:"company_id"` // explicit company link (app only; others auto-attribute via scope)
 
 	// ---- service (http) ----
-	URL           string           `json:"url"`
-	Technologies  []string         `json:"technologies"`
-	StatusCode    *int             `json:"status_code"`
-	ContentLength *int64           `json:"content_length"`
-	PageTitle     string           `json:"page_title"`
-	FaviconMMH3   string           `json:"favicon_mmh3"`
-	Auth          []map[string]any `json:"auth"`
-	ServiceName   string           `json:"service_name"`
-	ServiceIP     string           `json:"service_ip"` // optional enrichment IP
+	URL           string        `json:"url"`
+	Technologies  []string      `json:"technologies"`
+	StatusCode    *int          `json:"status_code"`
+	ContentLength *int64        `json:"content_length"`
+	PageTitle     string        `json:"page_title"`
+	FaviconMMH3   string        `json:"favicon_mmh3"`
+	Auth          []db.AuthItem `json:"auth"`
+	ServiceName   string        `json:"service_name"`
+	ServiceIP     string        `json:"service_ip"` // optional enrichment IP
 
 	// ---- service (other) ----
 	Port  int    `json:"port"`
 	Proto string `json:"proto"`
 
 	// ---- endpoint ----
-	Method string           `json:"method"`
-	Params []map[string]any `json:"params"`
+	Method string         `json:"method"`
+	Params []db.ParamItem `json:"params"`
 }
 
 // insertAssetsRuleLoadFailure refuses the whole insert_assets call when
@@ -475,7 +475,9 @@ func (t *ToolSet) addCompanyScope() actool.CoreTool {
 				return actool.Errorf("failed to create/get company: " + err.Error()), nil
 			}
 			lines := splitLines(a.Scope)
-			added, skipped, invalid, errMsgs := t.cs.AddScope(companyID, lines, a.Reason)
+			// Agent-written rules attribute assets but are never copied into a
+			// task's sandbox egress by an operator company approval.
+			added, skipped, invalid, errMsgs := t.cs.AddScope(companyID, lines, a.Reason, false)
 			out := map[string]any{
 				"company_id": companyID,
 				"added":      added,

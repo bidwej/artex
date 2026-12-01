@@ -1,4 +1,4 @@
-> **Fork notice (bidwej/artex).** This fork tracks [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX) as its engine base. On top of upstream it adds a homelab safety boundary ([AGENTS.md](AGENTS.md), [ADR-0001](docs/adr/0001-artex-homelab-safety-boundary.md)): ARTEX is **not approved to scan the bidwej homelab**, must never receive homelab credentials, and its agent processes are treated as untrusted. Read [SECURITY_REVIEW.md](SECURITY_REVIEW.md) and the [scanner readiness guide](docs/guides/homelab-scanner-readiness.md) before running anything.
+> **Fork notice (`bidwej/bidwej-artex`).** This repository tracks [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX) as its current engine base. On top of that base it adds a homelab safety boundary ([AGENTS.md](AGENTS.md), [ADR-0001](docs/adr/0001-artex-homelab-safety-boundary.md)): ARTEX is **not approved to scan the bidwej homelab**, must never receive homelab credentials, and its agent processes are treated as untrusted. Read [SECURITY_REVIEW.md](SECURITY_REVIEW.md) and the [scanner readiness guide](docs/guides/homelab-scanner-readiness.md) before running anything.
 
 <div align="center">
 
@@ -12,10 +12,10 @@
 Self-hosted multi-agent offensive security. A planner explores, workers run real tools,
 and every finding stays bound to the assets and HTTP traffic that prove it.
 
-[![Release](https://img.shields.io/github/v/release/BaaRai/ARTEX?label=release&color=6b34db)](https://github.com/BaaRai/ARTEX/releases)
-[![License](https://img.shields.io/github/license/BaaRai/ARTEX?color=6b34db)](LICENSE)
-[![CI](https://github.com/BaaRai/ARTEX/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BaaRai/ARTEX/actions/workflows/ci.yml)
-[![Go](https://img.shields.io/github/go-mod/go-version/BaaRai/ARTEX?color=6b34db)](go.mod)
+[![Release](https://img.shields.io/github/v/release/bidwej/bidwej-artex?label=release&color=6b34db)](https://github.com/bidwej/bidwej-artex/releases)
+[![License](https://img.shields.io/github/license/bidwej/bidwej-artex?color=6b34db)](LICENSE)
+[![CI](https://github.com/bidwej/bidwej-artex/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bidwej/bidwej-artex/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/github/go-mod/go-version/bidwej/bidwej-artex?color=6b34db)](go.mod)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/VKyvMTcgXh)
 
 [Quick start](#quick-start) · [Install guide](INSTALL.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Installation](#installation) · [Configuration](#configuration) · [Security](SECURITY.md)
@@ -51,7 +51,7 @@ justify it, and every autonomous action passes through scope rules, approval gat
 ## Quick start
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
+git clone https://github.com/bidwej/bidwej-artex.git
 cd ARTEX
 cp .env.example .env            # set POSTGRES_PASSWORD (and optionally an LLM key)
 docker compose up -d --build    # builds from this checkout, starts PostgreSQL
@@ -70,8 +70,7 @@ docker compose logs artex | grep "Setup token"
 > [Docker Desktop on Windows and macOS](#docker-desktop-on-windows-and-macos).
 
 > Multi-arch release images (`linux/amd64`, `linux/arm64`) are published to GitHub Container
-> Registry at `ghcr.io/baarai/artex` from the next tagged release; v0.7.0 predates the publish
-> step. For pulling the prebuilt image and all other installation paths (script, binaries,
+> Registry at `ghcr.io/bidwej/bidwej-artex` from this fork's next tagged release. For pulling the prebuilt image and all other installation paths (script, binaries,
 > source, release archives), see [Installation](#installation).
 
 ---
@@ -289,7 +288,10 @@ worker remains confined to the intent it claimed.
 - **Budgets**: `ARTEX_TASK_BUDGET_TOKENS` / `ARTEX_TASK_BUDGET_TURNS` cap a whole task (planner and
   workers); `ARTEX_INTENT_BUDGET_TOKENS` / `ARTEX_INTENT_BUDGET_TURNS` cap one worker run. Near the
   limit the task enters a forced wrap-up; a worker is not started when the remaining budget cannot
-  cover it. Spend already in `llm_usage` is restored after a restart. A task that is already inside
+  cover it. A normal planner round is only started when the remaining budget covers the planner
+  estimate and the next worker; past the task budget plus the reserve the final goal judgment is
+  skipped, so an over-budget task cannot spend more. Spend already in `llm_usage` is restored
+  after a restart. A task that is already inside
   the wrap-up reserve only has that reserve left, so the revived run wraps up instead of starting
   another worker. The per-worker cost estimate starts again from the defaults (50,000 tokens and
   10 turns) until a worker finishes in this process.
@@ -348,7 +350,7 @@ worker remains confined to the intent it claimed.
 ### Option 1: one-click install script (recommended)
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
+git clone https://github.com/bidwej/bidwej-artex.git
 cd ARTEX
 ./install.sh
 ```
@@ -369,7 +371,7 @@ first-run claim), or keep loopback and use a reverse proxy or SSH tunnel.
 Build from a checkout with Docker Compose:
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
+git clone https://github.com/bidwej/bidwej-artex.git
 cd ARTEX
 cp .env.example .env            # set POSTGRES_PASSWORD, optionally ANTHROPIC_API_KEY
 docker compose up -d --build
@@ -384,7 +386,7 @@ get.docker.com include it; distro packages and Homebrew's docker CLI (Colima) ma
 
 The release workflow publishes a multi-arch image (`linux/amd64`, `linux/arm64`) to GitHub
 Container Registry on each `v*` tag, with tags `:latest`, `:v<version>`, and `:<version>`.
-v0.7.0 predates that step, so there is no `artex` package yet: until the next tagged release,
+this fork has not published its first release yet, so there is no `artex` package until the next tag,
 use the checkout build above, and `docker-compose.ghcr.yml` and the `docker pull` below will
 fail with `denied`. GHCR packages start private; after the first publish the package visibility
 must be set to Public, and the release workflow verifies that the image pulls anonymously and
@@ -398,7 +400,7 @@ Set the `ARTEX_PG_*` variables below. The example uses Docker Desktop's
 the reachable hostname of your database server.
 
 ```bash
-docker pull ghcr.io/baarai/artex:latest
+docker pull ghcr.io/bidwej/bidwej-artex:latest
 
 mkdir -p data keys
 docker run -d --name artex \
@@ -414,7 +416,7 @@ docker run -d --name artex \
   -e ARTEX_JWT_KEY_DIR=/app/keys \
   -v "$PWD/data:/app/data" \
   -v "$PWD/keys:/app/keys" \
-  ghcr.io/baarai/artex:latest
+  ghcr.io/bidwej/bidwej-artex:latest
 # → http://localhost:8787  (docker logs artex | grep "Setup token")
 ```
 
@@ -436,8 +438,8 @@ checkout build above until the next tagged release. Once the first image is publ
 the file and `.env.example` once:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/BaaRai/ARTEX/main/docker-compose.ghcr.yml
-curl -fsSLO https://raw.githubusercontent.com/BaaRai/ARTEX/main/.env.example
+curl -fsSLO https://raw.githubusercontent.com/bidwej/bidwej-artex/main/docker-compose.ghcr.yml
+curl -fsSLO https://raw.githubusercontent.com/bidwej/bidwej-artex/main/.env.example
 cp .env.example .env            # set POSTGRES_PASSWORD, optionally an LLM key
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
@@ -451,7 +453,7 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Pin a version with `ARTEX_IMAGE_TAG=v0.7.1` in `.env` (or `0.7.1`); unset uses `latest`. To use
+Pin a version with `ARTEX_IMAGE_TAG=v1.0.0` in `.env`; unset uses `latest`. To use
 custom skills, copy them into a host directory and add `- ./skills:/app/skills` to the `artex`
 volumes, which overrides the built-in `/app/skills`.
 
@@ -532,7 +534,7 @@ trust boundary, tool list, resource use and troubleshooting.
 
 ### Option 3: prebuilt binaries (Releases)
 
-Download the zip for your platform from [Releases](https://github.com/BaaRai/ARTEX/releases). It
+Download the zip for your platform from [this fork's Releases](https://github.com/bidwej/bidwej-artex/releases). It
 contains `artex`, `start.sh` (`start.bat` on Windows), `skills/` and `config.example.json`:
 
 ```bash
@@ -552,7 +554,7 @@ neither.
 
 ```bash
 sha256sum -c SHA256SUMS                           # add --ignore-missing if you downloaded only some zips
-gh attestation verify <zip> --repo BaaRai/ARTEX   # built by this repository's release workflow
+gh attestation verify <zip> --repo bidwej/bidwej-artex   # built by this fork's release workflow
 ```
 
 ### Option 4: build the single binary from source
@@ -605,7 +607,7 @@ runtime supports it.
 "LLM Configuration" page, which can also add a local Ollama server as a keyless provider (format
 "Ollama", default base URL `http://127.0.0.1:11434/v1`). Optional:
 `ARTEX_LLM_PROVIDER` (`anthropic | openai | openai-responses | ollama | bedrock-gateway`), `ARTEX_LLM_MODEL`,
-`ARTEX_LLM_BASE_URL`, `ARTEX_LLM_PROXY`.
+`ARTEX_LLM_BASE_URL`, `ARTEX_LLM_PROXY`. The model list and the connection test only reach public addresses; to test a local server, add its exact `host:port` to `ARTEX_LLM_PRIVATE_ENDPOINTS` (comma-separated, for example `host.docker.internal:11434`).
 
 **Base URL gotcha**: for the Anthropic format, enter the host **without** `/v1` (for example
 `https://api.anthropic.com`); ARTEX appends `/v1/messages`. OpenAI-format providers append
@@ -674,6 +676,13 @@ every case.
 The **Target noise** card in System settings sets the profile at runtime (no restart) and shows the
 per-host counters; once saved, that setting takes precedence over `ARTEX_NOISE_PROFILE`.
 
+**DNS enrichment egress (own boundary)**: the async enrichment engine queries DNS directly, not
+through the recording proxy, so a configured HTTP proxy neither carries nor hides those lookups.
+`ARTEX_DNS_RESOLVERS` selects the resolvers: unset uses the deployment's `/etc/resolv.conf`,
+`off` disables DNS enrichment, and a comma-separated list of `IP`, `IP:port` or `host:port`
+entries restricts it to those resolvers. Without a usable resolver, enrichment stays disabled
+instead of falling back to a public resolver.
+
 **Scanner User-Agent (opt-in per task)** adds a stable ARTEX User-Agent to supported
 target requests so defenders can correlate them with an approved assessment. See the
 [configuration and WAF triage guide](docs/scanner-user-agent.md).
@@ -690,11 +699,17 @@ started when the remaining task budget cannot cover its estimated cost (the aver
 workers, else 50,000 tokens and 10 turns). Near the wrap-up reserve (the larger of 5% and 20,000
 tokens, and 2 turns) the task enters a forced wrap-up: the planner writes a summary and final goal
 judgment, and workers may only write back. The task then ends `done` if its goals are met, else
-`timeout`. Practical floor: below 50,000 tokens no worker starts; 50,000-70,000 typically gives one
+`timeout`. A normal planner round is only started when the remaining budget covers the planner
+estimate and the next worker's; once spend exceeds the task budget plus the reserve, the final
+planner round is skipped and the task settles without a final goal judgment (`timeout`).
+Practical floor: below 50,000 tokens no worker starts; 50,000-70,000 typically gives one
 worker then wrap-up; pick well above 70,000 for real exploration. Planner, worker, judge, and
 compactor rows in `llm_usage` are counted back into the cap when a ledger is created, including
 after a restart and after a revived run drops its ledger. A restored task already inside the
 wrap-up reserve does not get another worker: only that reserve remains, and the run wraps up.
+Automatic revival from agent tools (`set_goals`, `add_intent`) refuses timed-out, settling and
+budget-exhausted tasks; an operator resume from the console or the chat still works while no run
+budget is exhausted.
 Chat, goal decomposition, and side questions are stored on the same task and are not counted.
 The per-worker average is not restored (usage rows have no run boundary), so the estimate starts
 from the defaults until a worker finishes in this process.
@@ -734,7 +749,7 @@ service, the `depends_on` block, and the `pgdata` volume from `docker-compose.ym
 ```yaml
 services:
   artex:
-    image: ghcr.io/baarai/artex:latest
+    image: ghcr.io/bidwej/bidwej-artex:latest
     security_opt:
       - "no-new-privileges:true"
     environment:
@@ -865,6 +880,11 @@ For a recurring problem, share the ARTEX version or commit, the model and versio
 excerpt of the affected input and result. Remove credentials, target data, and other sensitive
 content before sharing.
 
+### Reviewing a published vulnerability advisory
+
+See [Reviewing a published vulnerability advisory](docs/operator-advisory-review.md) for the
+CVE and GHSA review workflow.
+
 ### Backups
 
 `scripts/backup.sh` dumps the Postgres database (and optionally the data directory) with
@@ -969,8 +989,8 @@ docker compose up -d artex
 docker image prune -f            # optional
 ```
 
-If running the prebuilt `ghcr.io/baarai/artex` container directly, pull the new tag (`docker pull
-ghcr.io/baarai/artex:latest` or a pinned `:v<version>`) and recreate the container with the same
+If running the prebuilt `ghcr.io/bidwej/bidwej-artex` container directly, pull the new tag (`docker pull
+ghcr.io/bidwej/bidwej-artex:latest` or a pinned `:v<version>`) and recreate the container with the same
 `/app/data` and `/app/keys` mounts. If you run the prebuilt Compose stack, the update is:
 
 ```bash
@@ -1169,3 +1189,45 @@ This project is provided "as is", without any express or implied warranty. The a
 contributors are not liable for any direct or indirect loss, data loss, system damage or legal
 dispute caused by the use of this tool (whether used properly or not). **Downloading, installing or
 using this project means you have read, understood and agreed to all of the above terms.**
+
+## Container Sandbox (`ARTEX_SANDBOX=required` default)
+
+> **Breaking change:** `ARTEX_SANDBOX` defaults to `required`. Agent commands
+> (`Bash`, shell, custom command/script tools) execute inside disposable per-task
+> `artex-worker` containers via `artex-runner` rather than on the panel container.
+> If `artex-runner` is unavailable, ARTEX refuses to start tasks and pauses
+> running tasks with no local fallback. To explicitly opt out for local
+> development, set `ARTEX_SANDBOX=off` (logs a loud startup banner and writes
+> `sandbox=off` into each task's event log).
+
+The runner, worker and proxy services are part of `docker-compose.yml` and the
+GHCR compose file. `install.sh` and `update.sh` generate `ARTEX_RUNNER_TOKEN` and
+build the three images:
+
+```bash
+./install.sh          # first install
+./update.sh           # existing checkout
+```
+
+Manual, from a source checkout:
+
+```bash
+# Put ARTEX_RUNNER_TOKEN=$(openssl rand -hex 32) in .env once.
+docker compose build artex artex-runner
+docker compose --profile build-only build artex-worker artex-egress-proxy
+docker compose up -d
+```
+
+From the published images:
+
+```bash
+# ARTEX_RUNNER_TOKEN must be set in .env.
+docker compose -f docker-compose.ghcr.yml --profile build-only pull
+docker compose -f docker-compose.ghcr.yml up -d
+```
+
+`docker-compose.sandbox.yml` remains as a compatibility overlay for existing
+commands; it is no longer required.
+
+See [`docs/SANDBOX.md`](docs/SANDBOX.md) for the runner API, per-task internal
+network, HTTP/SOCKS5 egress allowlist proxy, and security boundary.

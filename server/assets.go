@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +21,7 @@ const maxCompanyMutationBodyBytes = 2 << 20
 
 func decodeCompanyMutationRequest(w http.ResponseWriter, r *http.Request, value any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxCompanyMutationBodyBytes)
-	if err := json.NewDecoder(r.Body).Decode(value); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), value); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeErr(w, http.StatusRequestEntityTooLarge, "Request body too large")
@@ -39,13 +40,23 @@ func (items *companyScopeInputs) UnmarshalJSON(data []byte) error {
 	}
 	out := make([]db.ScopeInput, 0, len(rawItems))
 	for i, raw := range rawItems {
-		var legacy string
-		if err := json.Unmarshal(raw, &legacy); err == nil {
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) == 0 {
+			return fmt.Errorf("scope[%d] must be a string or {kind,value}", i)
+		}
+		if trimmed[0] == '"' {
+			var legacy string
+			if err := json.Unmarshal(raw, &legacy); err != nil {
+				return fmt.Errorf("scope[%d] must be a string or {kind,value}", i)
+			}
 			out = append(out, db.ScopeInput{Value: legacy})
 			continue
 		}
+		if trimmed[0] != '{' {
+			return fmt.Errorf("scope[%d] must be a string or {kind,value}", i)
+		}
 		var structured db.ScopeInput
-		if err := json.Unmarshal(raw, &structured); err != nil {
+		if err := decodeStrictJSON(json.NewDecoder(bytes.NewReader(raw)), &structured); err != nil {
 			return fmt.Errorf("scope[%d] must be a string or {kind,value}", i)
 		}
 		out = append(out, structured)
@@ -142,7 +153,8 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	id, added, skipped, invalid, scopeErrs, err := cs.CreateCompanyWithScope(req.Name, req.Logo, req.Scope, "api")
+	// Operator API: the rules are an operator decision and may grant egress.
+	id, added, skipped, invalid, scopeErrs, err := cs.CreateCompanyWithScope(req.Name, req.Logo, req.Scope, "api", true)
 	if err != nil {
 		if errors.Is(err, db.ErrCompanyNameConflict) {
 			writeErr(w, http.StatusConflict, "Company name already exists")
@@ -156,15 +168,9 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	out := map[string]any{
-		"id":            id,
-		"created":       true,
-		"scope_added":   added,
-		"scope_skipped": skipped,
-		"scope_invalid": invalid,
-	}
+	out := companyCreateResponse{ID: id, Created: true, ScopeAdded: added, ScopeSkipped: skipped, ScopeInvalid: invalid}
 	if len(scopeErrs) > 0 {
-		out["scope_errors"] = scopeErrs
+		out.ScopeErrors = scopeErrs
 	}
 	writeJSON(w, 201, out)
 }
@@ -198,7 +204,7 @@ func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"company": c, "scope": scope})
+	writeJSON(w, 200, responsegetCompany{Company: c, Scope: scope})
 }
 
 // =====================================================================
@@ -231,10 +237,11 @@ func (s *Server) addCompanyScope(w http.ResponseWriter, r *http.Request) {
 	var added, skipped, invalid int
 	var errs []string
 	var mutationErr error
+	// Operator API: the rules are an operator decision and may grant egress.
 	if req.Reset {
-		added, invalid, errs, mutationErr = cs.UpdateScopeInputsChecked(id, req.Scope, req.Reason)
+		added, invalid, errs, mutationErr = cs.UpdateScopeInputsChecked(id, req.Scope, req.Reason, true)
 	} else {
-		added, skipped, invalid, errs, mutationErr = cs.AddScopeInputsChecked(id, req.Scope, req.Reason)
+		added, skipped, invalid, errs, mutationErr = cs.AddScopeInputsChecked(id, req.Scope, req.Reason, true)
 	}
 	if mutationErr != nil {
 		if errors.Is(mutationErr, db.ErrCompanyNotFound) {
@@ -249,20 +256,16 @@ func (s *Server) addCompanyScope(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, mutationErr.Error())
 		return
 	}
-	out := map[string]any{
-		"added":   added,
-		"skipped": skipped,
-		"invalid": invalid,
-	}
+	out := companyScopeMutationResponse{Added: added, Skipped: skipped, Invalid: invalid}
 	if len(errs) > 0 {
-		out["errors"] = errs
+		out.Errors = errs
 	}
 	// Reported separately from errors: this is pre-existing bad data, not a fault
 	// in the submitted rules, but the operator still has to see it or those assets
 	// look like the IP/CIDR rules simply never match. A failure to build the
 	// warning must not fail the scope write that already committed.
 	if warning, err := cs.MalformedIPAssetWarning(); err == nil && warning != "" {
-		out["warnings"] = []string{warning}
+		out.Warnings = []string{warning}
 	}
 	writeJSON(w, 200, out)
 }
@@ -288,6 +291,7 @@ func (s *Server) deleteCompany(w http.ResponseWriter, r *http.Request) {
 	// The body is optional. Only an actual empty body is ignored; malformed or
 	// trailing JSON is a client error.
 	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
 		if !errors.Is(err, io.EOF) {
 			writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -314,7 +318,7 @@ func (s *Server) deleteCompany(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": 1, "assets_deleted": assetsDeleted})
+	writeJSON(w, 200, responsedeleteCompany{Deleted: 1, AssetsDeleted: assetsDeleted})
 }
 
 // =====================================================================
@@ -331,7 +335,7 @@ func (s *Server) reattribute(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }
 
 // =====================================================================
@@ -412,11 +416,7 @@ func (s *Server) listAssets(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{
-		"count":  len(assets),
-		"total":  total,
-		"assets": assets,
-	})
+	writeJSON(w, 200, responselistAssets{Count: len(assets), Total: total, Assets: assets})
 }
 
 // =====================================================================
@@ -456,7 +456,7 @@ func (s *Server) deleteAssets(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		IDs []int64 `json:"ids"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, "invalid JSON: "+err.Error())
 		return
 	}
@@ -469,7 +469,7 @@ func (s *Server) deleteAssets(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": deleted})
+	writeJSON(w, 200, deleteCountResponse{Deleted: deleted})
 }
 
 // =====================================================================
@@ -497,20 +497,20 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 			Description string `json:"description"`
 			AppICP      string `json:"app_icp"`
 			// service http
-			URL           string           `json:"url"`
-			Technologies  []string         `json:"technologies"`
-			StatusCode    *int             `json:"status_code"`
-			ContentLength *int64           `json:"content_length"`
-			PageTitle     string           `json:"page_title"`
-			FaviconMMH3   string           `json:"favicon_mmh3"`
-			Auth          []map[string]any `json:"auth"`
-			ServiceIP     string           `json:"service_ip"`
+			URL           string        `json:"url"`
+			Technologies  []string      `json:"technologies"`
+			StatusCode    *int          `json:"status_code"`
+			ContentLength *int64        `json:"content_length"`
+			PageTitle     string        `json:"page_title"`
+			FaviconMMH3   string        `json:"favicon_mmh3"`
+			Auth          []db.AuthItem `json:"auth"`
+			ServiceIP     string        `json:"service_ip"`
 			// service other
 			Port        int    `json:"port"`
 			ServiceName string `json:"service_name"`
 			// endpoint
-			Method string           `json:"method"`
-			Params []map[string]any `json:"params"`
+			Method string         `json:"method"`
+			Params []db.ParamItem `json:"params"`
 		} `json:"assets"`
 	}
 	if err := decode(w, r, &req); err != nil {
@@ -581,5 +581,8 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 		}
 		results = append(results, result{Index: i, ID: id, Type: a.Type})
 	}
-	writeJSON(w, 200, map[string]any{"results": results, "errors": errs})
+	writeJSON(w, 200, struct {
+		Results []result   `json:"results"`
+		Errors  []errEntry `json:"errors"`
+	}{Results: results, Errors: errs})
 }

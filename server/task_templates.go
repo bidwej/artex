@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,7 +46,7 @@ func decodeTaskTemplateRequest(w http.ResponseWriter, r *http.Request, req *task
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return nil, false
 	}
-	if err := json.Unmarshal(body, req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(bytes.NewReader(body)), req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return nil, false
 	}
@@ -104,7 +105,7 @@ func (s *Server) pgListTaskTemplates(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"templates": templates})
+	writeJSON(w, http.StatusOK, responsepgListTaskTemplates{Templates: templates})
 }
 
 func (s *Server) pgCreateTaskTemplate(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +206,7 @@ func (s *Server) pgDeleteTaskTemplate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "task template not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
+	writeJSON(w, http.StatusOK, deleteCountResponse{Deleted: id})
 }
 
 func stringValue(value *string) string {

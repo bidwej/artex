@@ -80,23 +80,17 @@ func (s *Server) syncSSStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	resp := map[string]any{
-		"exists":     m != nil,
-		"configured": false,
-		"enabled":    false,
-		"reachable":  false,
-		"tools":      []string{},
-	}
+	resp := scopeSentryStatusResponse{Exists: m != nil, Tools: []string{}}
 	if m == nil {
 		writeJSON(w, 200, resp)
 		return
 	}
 	configured := m.URL != "" && envHasValue(m.Env)
-	resp["configured"] = configured
-	resp["enabled"] = m.Enabled
-	resp["url"] = m.URL
+	resp.Configured = configured
+	resp.Enabled = m.Enabled
+	resp.URL = m.URL
 	if m.Tools != nil {
-		resp["tools"] = m.Tools
+		resp.Tools = m.Tools
 	}
 	// Light reachability probe only when it can actually connect.
 	if configured && m.Enabled {
@@ -104,7 +98,7 @@ func (s *Server) syncSSStatus(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		if cl, cerr := mcphttp.New(ctx, m.Name, m.URL, jsonStrMap(m.Env), m.Insecure, m.TimeoutSeconds); cerr == nil {
 			if _, terr := cl.Tools(ctx); terr == nil {
-				resp["reachable"] = true
+				resp.Reachable = true
 			}
 			_ = cl.Close()
 		}
@@ -158,7 +152,7 @@ func (s *Server) syncSSDatasource(w http.ResponseWriter, r *http.Request) {
 		_ = s.discoverAndCacheMCP(ctx, m)
 		cancel()
 	}
-	writeJSON(w, 200, map[string]any{"id": id, "enabled": m.Enabled})
+	writeJSON(w, 200, responsesyncSSDatasource{Id: id, Enabled: m.Enabled})
 }
 
 // ---------- GET /api/sync/scopesentry/projects ----------
@@ -197,11 +191,14 @@ func (s *Server) syncSSProjects(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 502, "failed to parse the project list: "+err.Error())
 		return
 	}
-	projects := json.RawMessage("[]")
+	projects := []scopeSentryProjectDTO{}
 	if raw, ok := env.Result["All"]; ok && len(raw) > 0 {
-		projects = raw
+		if err := json.Unmarshal(raw, &projects); err != nil {
+			writeErr(w, 502, "failed to parse ScopeSentry projects: "+err.Error())
+			return
+		}
 	}
-	writeJSON(w, 200, map[string]any{"projects": projects, "tag": env.Tag})
+	writeJSON(w, 200, responsesyncSSProjects{Projects: projects, Tag: env.Tag})
 }
 
 // ---------- GET /api/sync/scopesentry/tasks ----------
@@ -232,7 +229,7 @@ func (s *Server) syncSSTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var env struct {
-		List json.RawMessage `json:"list"`
+		List []scopeSentryTaskDTO `json:"list"`
 	}
 	if err := json.Unmarshal([]byte(text), &env); err != nil {
 		writeErr(w, 502, "failed to parse the task list: "+err.Error())
@@ -240,9 +237,9 @@ func (s *Server) syncSSTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	tasks := env.List
 	if len(tasks) == 0 {
-		tasks = json.RawMessage("[]")
+		tasks = []scopeSentryTaskDTO{}
 	}
-	writeJSON(w, 200, map[string]any{"tasks": tasks})
+	writeJSON(w, 200, responsesyncSSTasks{Tasks: tasks})
 }
 
 // ---------- POST /api/sync/scopesentry/sync ----------
@@ -317,7 +314,9 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 						companies = append(companies, name)
 						madeCompany = true
 						if len(roots) > 0 {
-							cs.AddScope(cid, roots, "scopesentry:"+name)
+							// Imported from ScopeSentry, not entered by the operator:
+							// attributes assets but grants no sandbox egress.
+							cs.AddScope(cid, roots, "scopesentry:"+name, false)
 						}
 					}
 				}
@@ -354,12 +353,7 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 		_ = cs.RecomputeAttribution()
 	}
 
-	writeJSON(w, 200, map[string]any{
-		"synced":    synced,
-		"companies": companies,
-		"warnings":  warnings,
-		"errors":    errs,
-	})
+	writeJSON(w, 200, responsesyncSSRun{Synced: synced, Companies: companies, Warnings: warnings, Errors: errs})
 }
 
 // ssProjectMeta fetches a project's display name and its target root domains

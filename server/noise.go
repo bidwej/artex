@@ -28,5 +28,5 @@ func startupNoiseProfile(pg *db.DB) egress.Profile {
 // its governor, read without starting a new minute.
 func (s *Server) noiseStatus(w http.ResponseWriter, r *http.Request) {
 	g := egress.Current()
-	writeJSON(w, 200, map[string]any{"profile": g.Profile().Name, "hosts": g.Snapshot()})
+	writeJSON(w, 200, responsenoiseStatus{Profile: g.Profile().Name, Hosts: g.Snapshot()})
 }

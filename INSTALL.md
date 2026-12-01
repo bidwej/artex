@@ -14,6 +14,9 @@ add it later in the UI.
 
 - Docker Engine with the Compose v2 plugin and the buildx plugin. Docker Desktop includes both.
   The checkout build stops at `failed to parse platform` when buildx is missing.
+- Docker Engine, not rootless Podman. The sandbox runner mounts `/var/run/docker.sock`, while Podman
+  exposes its socket under `$XDG_RUNTIME_DIR`; `install.sh` and `update.sh` refuse the engine before
+  building instead of leaving an unhealthy runner after the image build (tracked in #742).
 - PostgreSQL 16 is started by the Compose files. A local binary or a standalone container needs an
   existing database.
 - An Anthropic or OpenAI compatible API key for exploration. It can be set in `.env` or later in
@@ -23,7 +26,7 @@ add it later in the UI.
 ## Option 1: one-click script, recommended
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
+git clone https://github.com/bidwej/bidwej-artex.git
 cd ARTEX
 ./install.sh
 ```
@@ -41,7 +44,7 @@ docker compose logs artex | grep "Setup token"
 ## Option 2: Docker Compose manual
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
+git clone https://github.com/bidwej/bidwej-artex.git
 cd ARTEX
 cp .env.example .env            # set POSTGRES_PASSWORD, optionally an LLM key
 docker compose up -d --build
@@ -103,8 +106,8 @@ not the console afterwards.
 
 - Prebuilt binaries and release archives: see [Installation](README.md#installation) options 3 and 5.
 - Build the binary from source: see option 4 in the same section.
-- Prebuilt GHCR images: the image is published from the next tagged release. Until then,
-  `docker-compose.ghcr.yml` and `docker pull ghcr.io/baarai/artex` return `denied`; use the checkout
+- Prebuilt GHCR images: the image is published from this fork's next tagged release. Until then,
+  `docker-compose.ghcr.yml` and `docker pull ghcr.io/bidwej/bidwej-artex` return `denied`; use the checkout
   build above.
 
 ## Troubleshooting

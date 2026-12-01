@@ -42,7 +42,7 @@ func (s *Server) listConstraints(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"constraints": constraintDTOs(rows)})
+	writeJSON(w, 200, responselistConstraints{Constraints: constraintDTOs(rows)})
 }
 
 // addConstraint manually adds one operational constraint (kind=allow|deny). Does not notify the planner.
@@ -62,7 +62,7 @@ func (s *Server) addConstraint(w http.ResponseWriter, r *http.Request) {
 		Text string `json:"text"`
 		Kind string `json:"kind"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &body); err != nil {
 		writeErr(w, 400, "invalid JSON")
 		return
 	}
@@ -106,7 +106,7 @@ func (s *Server) editConstraint(w http.ResponseWriter, r *http.Request) {
 		Text string `json:"text"`
 		Kind string `json:"kind"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &body); err != nil {
 		writeErr(w, 400, "invalid JSON")
 		return
 	}
@@ -149,7 +149,7 @@ func (s *Server) deleteConstraint(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	writeJSON(w, 200, okResponse{OK: true})
 }
 
 // normalizeConstraintKind lowercases + validates the kind; "" on invalid.

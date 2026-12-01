@@ -1,11 +1,12 @@
 # ADR-0002: Enforced egress sandbox with a config-driven allowlist
 
-**Status:** Superseded 2026-11-29 by the BaaRai v0.7.0 re-base. The Squid
-sandbox implementation was dropped; its successor is the base's in-tree
-enforcement (`guard`/`intercept` tool-call gate and target gate, `traffic`
-capture, `egress`/`egress-guard` network egress). This ADR is kept as the
-accepted design history of the sandbox and as the record of rigor goals the
-successor must meet (see the addendum below).
+**Status:** Historical; superseded 2026-11-29 by the BaaRai v0.7.0 re-base.
+The standalone Squid deployment was dropped; the base's in-tree enforcement
+(`guard`/`intercept` tool-call gate and target gate, `traffic` capture,
+`egress`/`egress-guard` network egress) became the deployment baseline. A
+separate per-task worker and egress-proxy sandbox was later added; see
+[`docs/SANDBOX.md`](../SANDBOX.md). This ADR remains the history of the earlier
+standalone design and its rigor goals.
 **Date:** 2026-11-29
 
 ## Context

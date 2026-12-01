@@ -83,7 +83,7 @@ func (s *Server) retargetTaskHandler(w http.ResponseWriter, r *http.Request) {
 		OldHost    string `json:"old_host"`
 		NewBaseURL string `json:"new_base_url"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -110,12 +110,5 @@ func (s *Server) retargetTaskHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{
-		"task_id":       id,
-		"old_host":      res.OldHost,
-		"new_host":      res.NewHost,
-		"updated_goal":  res.UpdatedGoal,
-		"stale_intents": staleCount,
-		"retargeted":    res,
-	})
+	writeJSON(w, 200, responseretargetTaskHandler{TaskId: id, OldHost: res.OldHost, NewHost: res.NewHost, UpdatedGoal: res.UpdatedGoal, StaleIntents: staleCount, Retargeted: res})
 }

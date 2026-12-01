@@ -620,7 +620,7 @@ func (s *Server) queueTaskArchivesBatch(w http.ResponseWriter, r *http.Request) 
 		items = append(items, item)
 	}
 	s.notifyTaskArchiveWorker()
-	writeJSON(w, http.StatusAccepted, map[string]any{"items": items})
+	writeJSON(w, http.StatusAccepted, responsequeueTaskArchivesBatch{Items: items})
 }
 
 func (s *Server) queueTaskArchiveActionBatch(w http.ResponseWriter, r *http.Request, action string) {
@@ -652,7 +652,7 @@ func (s *Server) queueTaskArchiveActionBatch(w http.ResponseWriter, r *http.Requ
 		items = append(items, item)
 	}
 	s.notifyTaskArchiveWorker()
-	writeJSON(w, http.StatusAccepted, map[string]any{"items": items})
+	writeJSON(w, http.StatusAccepted, responsequeueTaskArchivesBatch{Items: items})
 }
 
 func (s *Server) restoreTaskArchivesBatch(w http.ResponseWriter, r *http.Request) {

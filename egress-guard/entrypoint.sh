@@ -39,10 +39,13 @@ V6_CMT="artex-egress-v6-deny"
 
 log() { echo "[egress-guard] $*"; }
 
-case "$MODE" in monitor|enforce|off) ;; *) log "invalid EGRESS_MODE=$MODE"; exit 1;; esac
-
 # Read a list file: strip comments/blank lines, lowercase, drop leading dots/wildcards.
 read_list() { [ -f "$1" ] || return 0; sed -e 's/#.*//' -e 's/[[:space:]]//g' "$1" | tr 'A-Z' 'a-z' | sed -e 's/^\*\.//' -e 's/^\.//' | grep -v '^$' || true; }
+
+case "$MODE" in monitor|enforce|off) ;; *) log "invalid EGRESS_MODE=$MODE"; exit 1;; esac
+if [ "$MODE" != "enforce" ]; then
+  log "WARNING: EGRESS_MODE=$MODE — outbound traffic is NOT blocked. Populate scope lists or set EGRESS_MODE=enforce."
+fi
 
 ensure_docker_user() {
   # DOCKER-USER exists whenever dockerd runs; create it only for standalone tests.

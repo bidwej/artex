@@ -77,7 +77,7 @@ func (s *Server) taskInterceptListRules(w http.ResponseWriter, r *http.Request) 
 	if rules == nil {
 		rules = []db.AssetInterceptRule{}
 	}
-	writeJSON(w, 200, map[string]any{"rules": rules})
+	writeJSON(w, 200, responsetaskInterceptListRules{Rules: rules})
 }
 
 func (s *Server) taskInterceptCreateRule(w http.ResponseWriter, r *http.Request) {
@@ -159,7 +159,7 @@ func (s *Server) taskInterceptDeleteRule(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": deleted})
+	writeJSON(w, 200, deletedResponse{Deleted: deleted})
 }
 
 func (s *Server) taskInterceptToggleRule(w http.ResponseWriter, r *http.Request) {
@@ -188,5 +188,5 @@ func (s *Server) taskInterceptToggleRule(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "enabled": req.Enabled})
+	writeJSON(w, 200, responserewriteToggleRule{Ok: true, Enabled: req.Enabled})
 }

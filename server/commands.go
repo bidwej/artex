@@ -20,7 +20,7 @@ func (s *Server) pgListCommands(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"commands": records, "total": total})
+	writeJSON(w, 200, responsepgListCommands{Commands: records, Total: total})
 }
 
 // pgToolStats returns per-tool call counts for the tool-execution history, under
@@ -30,7 +30,7 @@ func (s *Server) pgToolStats(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	pg := s.m.PG()
 	if pg == nil {
-		writeJSON(w, 200, map[string]any{"stats": []db.ToolStat{}})
+		writeJSON(w, 200, responsepgToolStats1{Stats: []db.ToolStat{}})
 		return
 	}
 	stats, err := pg.ToolStats(commandTaskFilter(q.Get("task")), q.Get("q"))
@@ -38,7 +38,7 @@ func (s *Server) pgToolStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"stats": stats})
+	writeJSON(w, 200, responsepgToolStats1{Stats: stats})
 }
 
 // commandTaskFilter parses the ?task= exploration id. Absent or unparsable → nil
@@ -68,7 +68,7 @@ func (s *Server) pgListLLMRecords(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"records": records, "total": total})
+	writeJSON(w, 200, responsepgListLLMRecords{Records: records, Total: total})
 }
 
 // pgTokenByModel returns a task's LLM token usage grouped by model, from the
@@ -83,7 +83,7 @@ func (s *Server) pgTokenByModel(w http.ResponseWriter, r *http.Request) {
 	}
 	pg := s.m.PG()
 	if pg == nil {
-		writeJSON(w, 200, map[string]any{"models": []db.ModelTokenStat{}})
+		writeJSON(w, 200, responsepgTokenByModel1{Models: []db.ModelTokenStat{}})
 		return
 	}
 	models, err := pg.TokenByModel(id)
@@ -91,7 +91,7 @@ func (s *Server) pgTokenByModel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"models": models})
+	writeJSON(w, 200, responsepgTokenByModel1{Models: models})
 }
 
 // pgUsageStats returns global llm_usage aggregates for the dashboard's "new" token
@@ -101,7 +101,7 @@ func (s *Server) pgTokenByModel(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pgUsageStats(w http.ResponseWriter, r *http.Request) {
 	pg := s.m.PG()
 	if pg == nil {
-		writeJSON(w, 200, map[string]any{"by_profile": []db.ProfileUsage{}, "daily": []db.ProfileDayUsage{}})
+		writeJSON(w, 200, responsepgUsageStats1{ByProfile: []db.ProfileUsage{}, Daily: []db.ProfileDayUsage{}})
 		return
 	}
 	days := atoiDefault(r.URL.Query().Get("days"), 365)
@@ -115,7 +115,7 @@ func (s *Server) pgUsageStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"by_profile": byProfile, "daily": daily})
+	writeJSON(w, 200, responsepgUsageStats1{ByProfile: byProfile, Daily: daily})
 }
 
 // pgLLMTasks returns distinct recorded tasks with counts, for the page's task
@@ -126,7 +126,7 @@ func (s *Server) pgLLMTasks(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"tasks": tasks})
+	writeJSON(w, 200, responsepgLLMTasks{Tasks: tasks})
 }
 
 // pgDeleteLLMRecords removes all LLM records for one exact task_id (the same
@@ -142,7 +142,7 @@ func (s *Server) pgDeleteLLMRecords(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": n})
+	writeJSON(w, 200, deleteCountResponse{Deleted: n})
 }
 
 // pgGetLLMRecord returns a single LLM record with full request/response bodies.

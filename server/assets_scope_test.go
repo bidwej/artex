@@ -36,6 +36,21 @@ func TestCompanyScopeInputsAcceptStructuredAndLegacyRules(t *testing.T) {
 	}
 }
 
+func TestCompanyScopeInputsRejectUnknownFieldsAndInvalidShapes(t *testing.T) {
+	for _, input := range []string{
+		`[{"kind":"domain","value":"example.com","unexpected":true}]`,
+		`[null]`,
+		`[42]`,
+	} {
+		t.Run(input, func(t *testing.T) {
+			var inputs companyScopeInputs
+			if err := json.Unmarshal([]byte(input), &inputs); err == nil {
+				t.Fatalf("accepted invalid scope input %s", input)
+			}
+		})
+	}
+}
+
 func TestCreateCompanyRejectsNormalizedDuplicateWithoutChangingScope(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
@@ -47,7 +62,7 @@ func TestCreateCompanyRejectsNormalizedDuplicateWithoutChangingScope(t *testing.
 	name := fmt.Sprintf("HTTP Strict Company %d", stamp)
 	companyID, _, _, _, _, err := m.pg.Companies().CreateCompanyWithScope(name, "", []db.ScopeInput{
 		{Kind: "domain", Value: fmt.Sprintf("existing-%d.example", stamp)},
-	}, "test")
+	}, "test", true)
 	if err != nil {
 		t.Fatal(err)
 	}

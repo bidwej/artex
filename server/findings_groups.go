@@ -81,13 +81,7 @@ func (s *Server) findingGroups(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, 200, map[string]any{
-		"items":         groups,
-		"total":         total,
-		"finding_total": findingTotal,
-		"page":          page,
-		"page_size":     limit,
-	})
+	writeJSON(w, 200, responsefindingGroups{Items: groups, Total: total, FindingTotal: findingTotal, Page: page, PageSize: limit})
 }
 
 // deepenFinding creates a high-priority human Worker intent under the finding's
@@ -103,7 +97,7 @@ func (s *Server) deepenFinding(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Description string `json:"description"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrictJSON(json.NewDecoder(r.Body), &req); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeErr(w, http.StatusRequestEntityTooLarge, "Request body too large")
@@ -181,10 +175,5 @@ func (s *Server) deepenFinding(w http.ResponseWriter, r *http.Request) {
 	if current, stateErr := t.Store.GetNode(intentID); stateErr == nil && current != nil {
 		state = current.State
 	}
-	writeJSON(w, 200, map[string]any{
-		"task_id":   t.ID,
-		"intent_id": i64s(intentID),
-		"state":     state,
-		"queued":    queued,
-	})
+	writeJSON(w, 200, responsedeepenFinding{TaskId: t.ID, IntentId: i64s(intentID), State: state, Queued: queued})
 }

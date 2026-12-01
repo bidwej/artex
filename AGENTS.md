@@ -19,7 +19,10 @@ workflows, configuration, or documentation.
   default); none of that waives ADR-0001's gates, which remain the authority
   on what is required before any live use.
 - Do not read, locate, or depend on the homelab infra checkout or Ansible Vault.
-  Never mount the Docker socket, host secrets, or the infra tree into ARTEX.
+- Never mount the Docker socket, host secrets, or the infra tree into the panel,
+  worker, or agent tool processes. The separate trusted `artex-runner` is the
+  only Docker-socket exception required to create disposable workers; keep it on
+  its internal network, protect its token, and never expose it to workers.
 - Keep testing local or on disposable synthetic targets. Any future live-target
   support requires an accepted ADR, a named explicit target set, short-lived
   authorization, strict rate/time/resource bounds, a kill path, and independent
@@ -40,8 +43,8 @@ workflows, configuration, or documentation.
   and documented when they alter security boundaries or operator behavior.
 - Add or update regression tests for behavior changes. Never claim a scan, test,
   build, or runtime review passed unless it was run and its result was checked.
-- Keep secrets out of the repository. Keep Betterleaks through the existing
-  eai-core-generated workflow; do not add a second scanner installer or invoke
+- Keep secrets out of the repository. Keep Betterleaks in the existing
+  generated repository workflow; do not add a second scanner installer or invoke
   Betterleaks directly.
 - Dependency updates must include the relevant lockfiles and must be checked
   with the repository's existing audit/test tools where available.

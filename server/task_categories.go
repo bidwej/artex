@@ -64,7 +64,7 @@ func (s *Server) pgListTaskCategories(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"categories": categories})
+	writeJSON(w, http.StatusOK, responsepgListTaskCategories{Categories: categories})
 }
 
 func (s *Server) pgCreateTaskCategory(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +117,7 @@ func (s *Server) pgDeleteTaskCategory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "task category not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
+	writeJSON(w, http.StatusOK, deleteCountResponse{Deleted: id})
 }
 
 // parseCategoryIDField reads the category_id field shared by the single-task and
@@ -237,5 +237,5 @@ func (s *Server) updateTasksCategoryBatch(w http.ResponseWriter, r *http.Request
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "category": category})
+	writeJSON(w, http.StatusOK, responseupdateTasksCategoryBatch{Items: items, Category: category})
 }

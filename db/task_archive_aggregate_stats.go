@@ -9,13 +9,23 @@ import (
 // cold archive manifest. Fields are additive so older archive formats remain
 // readable when new dashboard dimensions are introduced.
 type taskArchiveAggregate struct {
-	TokenProfiles     []ProfileUsage    `json:"token_profiles"`
-	TokenDaily        []ProfileDayUsage `json:"token_daily"`
-	Skills            map[string]int    `json:"skills"`
-	SkillStats        []SkillStat       `json:"skill_stats"`
-	MissingSkillStats []SkillStat       `json:"missing_skill_stats"`
-	Tools             map[string]int    `json:"tools"`
-	FindingStats      FindingStats      `json:"finding_stats"`
+	Tokens            taskArchiveTokenAggregate `json:"tokens"`
+	TokenProfiles     []ProfileUsage            `json:"token_profiles"`
+	TokenDaily        []ProfileDayUsage         `json:"token_daily"`
+	Skills            map[string]int            `json:"skills"`
+	SkillStats        []SkillStat               `json:"skill_stats"`
+	MissingSkillStats []SkillStat               `json:"missing_skill_stats"`
+	Tools             map[string]int            `json:"tools"`
+	Findings          map[string]int            `json:"findings"`
+	FindingStats      FindingStats              `json:"finding_stats"`
+}
+
+type taskArchiveTokenAggregate struct {
+	Calls            int64 `json:"calls"`
+	InputTokens      int64 `json:"input_tokens"`
+	OutputTokens     int64 `json:"output_tokens"`
+	CacheReadTokens  int64 `json:"cache_read_tokens"`
+	CacheWriteTokens int64 `json:"cache_write_tokens"`
 }
 
 func (d *DB) archivedTaskAggregates() ([]taskArchiveAggregate, error) {
