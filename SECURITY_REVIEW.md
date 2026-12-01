@@ -48,6 +48,22 @@ but cannot prove the binary was clean or certify any image. Do not use the
 `tomicdd/artex` or `congdonglinux/artex` images, or any unverified image.
 [CSA incident report](https://labs.cloudsecurityalliance.org/research/csa-research-note-trojanized-offensive-ai-tooling-20261106-c/)
 
+## Supply-chain regression guard
+
+`scripts/security/check_artex_supply_chain.py` runs on every CI event and in
+`scripts/verify.sh`. It blocks the known backdoored image names in source,
+build, deployment, and operator documentation; rejects the reported
+`verifyCaptcha` marker and shell execution in the login handler; and requires
+the checkout-built image path, this fork's GHCR image, and release provenance
+and SBOM generation. Its tests exercise each known indicator without running
+ARTEX or Docker.
+
+This is a targeted regression guard, not a general malware detector and not a
+binary-signing or provenance verification system. A clean result does not
+certify upstream source, prebuilt binaries, or images. Build from this reviewed
+checkout unless a release's source and artifact provenance have been
+independently verified.
+
 ## Dependency findings and fixes
 
 Local audits (govulncheck, npm audit, Betterleaks) drove the findings below.
