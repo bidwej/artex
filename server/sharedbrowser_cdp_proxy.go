@@ -41,6 +41,14 @@ type cdpProxy struct {
 	tokens map[string]string // token -> holder
 }
 
+type cdpVersionResponse struct {
+	Browser              string `json:"Browser"`
+	ProtocolVersion      string `json:"Protocol-Version"`
+	WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+}
+
+type cdpTargetResponse struct{}
+
 func newCDPProxy(b *sharedBrowser) (*cdpProxy, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -166,14 +174,14 @@ func (p *cdpProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/json/version":
 		wsURL := fmt.Sprintf("ws://%s/cdp/%s/devtools/browser", p.addr, token)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"Browser":              "ARTEX-Shared-Browser",
-			"Protocol-Version":     "1.3",
-			"webSocketDebuggerUrl": wsURL,
+		_ = json.NewEncoder(w).Encode(cdpVersionResponse{
+			Browser:              "ARTEX-Shared-Browser",
+			ProtocolVersion:      "1.3",
+			WebSocketDebuggerURL: wsURL,
 		})
 	case "/json", "/json/list":
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]any{})
+		_ = json.NewEncoder(w).Encode([]cdpTargetResponse{})
 	default:
 		http.NotFound(w, r)
 	}

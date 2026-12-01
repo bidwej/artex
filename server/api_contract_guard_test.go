@@ -41,14 +41,16 @@ func TestHTTPResponsesDoNotUseRawAnyMaps(t *testing.T) {
 				return true
 			}
 			call, ok := node.(*ast.CallExpr)
-			if !ok || len(call.Args) != 3 {
+			if !ok {
 				return true
 			}
-			name, ok := call.Fun.(*ast.Ident)
-			if !ok || name.Name != "writeJSON" || !isRawAnyMap(call.Args[2]) {
+			if name, ok := call.Fun.(*ast.Ident); ok && name.Name == "writeJSON" && len(call.Args) == 3 && isUntypedJSONCollection(call.Args[2]) {
+				t.Errorf("%s: HTTP response uses an untyped JSON collection", fset.Position(call.Pos()))
 				return true
 			}
-			t.Errorf("%s: HTTP response uses a raw map[string]any", fset.Position(call.Pos()))
+			if isResponseEncoder(call) && len(call.Args) == 1 && isUntypedJSONCollection(call.Args[0]) {
+				t.Errorf("%s: HTTP response encoder uses an untyped JSON collection", fset.Position(call.Pos()))
+			}
 			return true
 		})
 	}
@@ -81,19 +83,38 @@ func containsUntypedJSONValue(expr ast.Expr) bool {
 	return false
 }
 
-func isRawAnyMap(expr ast.Expr) bool {
+func isUntypedJSONCollection(expr ast.Expr) bool {
 	if paren, ok := expr.(*ast.ParenExpr); ok {
-		return isRawAnyMap(paren.X)
+		return isUntypedJSONCollection(paren.X)
 	}
 	literal, ok := expr.(*ast.CompositeLit)
 	if !ok {
 		return false
 	}
-	mapType, ok := literal.Type.(*ast.MapType)
+	switch collection := literal.Type.(type) {
+	case *ast.MapType:
+		key, keyOK := collection.Key.(*ast.Ident)
+		return keyOK && key.Name == "string" && containsUntypedJSONValue(collection.Value)
+	case *ast.ArrayType:
+		return containsUntypedJSONValue(collection.Elt)
+	default:
+		return false
+	}
+}
+
+func isResponseEncoder(call *ast.CallExpr) bool {
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "Encode" {
+		return false
+	}
+	encoder, ok := selector.X.(*ast.CallExpr)
 	if !ok {
 		return false
 	}
-	key, keyOK := mapType.Key.(*ast.Ident)
-	value, valueOK := mapType.Value.(*ast.Ident)
-	return keyOK && key.Name == "string" && valueOK && value.Name == "any"
+	constructor, ok := encoder.Fun.(*ast.SelectorExpr)
+	if !ok || constructor.Sel.Name != "NewEncoder" || len(encoder.Args) != 1 {
+		return false
+	}
+	_, isResponseWriter := encoder.Args[0].(*ast.Ident)
+	return isResponseWriter
 }

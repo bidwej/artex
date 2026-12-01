@@ -29,6 +29,7 @@ import (
 	"github.com/Autumn-27/artex/archivestore"
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/egress"
+	"github.com/Autumn-27/artex/guard"
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/artex/llmpool"
 	"github.com/Autumn-27/artex/llmrec"
@@ -2360,7 +2361,7 @@ func (s *Server) taskScopeDelete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) frontier(w http.ResponseWriter, r *http.Request) {
 	t := s.m.ResolveTask(r.URL.Query().Get("task"))
 	if t == nil {
-		writeJSON(w, 200, []any{})
+		writeJSON(w, 200, []TaskNodeDTO{})
 		return
 	}
 	fr, _ := t.Store.Frontier(atoiDefault(r.URL.Query().Get("limit"), 100))
@@ -2403,7 +2404,7 @@ func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
 	}
 	t := s.m.ResolveTask(taskParam)
 	if t == nil {
-		writeJSON(w, 200, []any{})
+		writeJSON(w, 200, []FindingDTO{})
 		return
 	}
 	f, err := t.Store.ListByKind(db.KindFinding, 200)
@@ -2943,7 +2944,7 @@ func (s *Server) intents(w http.ResponseWriter, r *http.Request) {
 	t := s.m.ResolveTask(r.URL.Query().Get("task"))
 	if t == nil {
 		// Back-compat: bare list shape when the task can't be resolved.
-		writeJSON(w, 200, []any{})
+		writeJSON(w, 200, []TaskNodeDTO{})
 		return
 	}
 	q := r.URL.Query()
@@ -3395,7 +3396,7 @@ func (s *Server) tokenStats(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tokenDailyStats(w http.ResponseWriter, r *http.Request) {
 	days := atoiDefault(r.URL.Query().Get("days"), 30)
 	if s.m.pg == nil {
-		writeJSON(w, 200, []any{})
+		writeJSON(w, 200, []db.DailyTokenBucket{})
 		return
 	}
 	buckets, err := s.m.pg.TokenDailyAll(days)
@@ -3414,7 +3415,7 @@ func (s *Server) tokenDailyStats(w http.ResponseWriter, r *http.Request) {
 // otherwise count only task (exploration) usage.
 func (s *Server) conversationTokens(w http.ResponseWriter, r *http.Request) {
 	if s.m.pg == nil {
-		writeJSON(w, 200, []any{})
+		writeJSON(w, 200, []db.ConvTokenSummary{})
 		return
 	}
 	rows, err := s.m.pg.ConversationTokenSummaries()
@@ -4734,7 +4735,7 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) {
 	t := s.m.ResolveTask(r.URL.Query().Get("task"))
 	if t == nil {
-		writeJSON(w, 200, []any{})
+		writeJSON(w, 200, []guard.AuditEntry{})
 		return
 	}
 	writeJSON(w, 200, responsegetAudit{Entries: t.Guard.Audit(), Attributions: t.Guard.Attributions()})
