@@ -210,6 +210,12 @@ type responsegetAudit struct {
 	Attributions map[string]int     `json:"attributions"`
 }
 
+type responsegetFindingTrafficDetail struct {
+	Binding  db.FindingTrafficBinding `json:"binding"`
+	Request  evidencePreview          `json:"request"`
+	Response evidencePreview          `json:"response"`
+}
+
 type responsegetCompany struct {
 	Company *db.Company    `json:"company"`
 	Scope   []db.ScopeRule `json:"scope"`

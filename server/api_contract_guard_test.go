@@ -18,6 +18,7 @@ func TestHTTPResponsesDoNotUseRawAnyMaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	fset := token.NewFileSet()
+	responseWriterHelperEncodes := map[token.Pos]bool{}
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".go" || strings.HasSuffix(entry.Name(), "_test.go") {
 			continue
@@ -25,6 +26,19 @@ func TestHTTPResponsesDoNotUseRawAnyMaps(t *testing.T) {
 		file, err := parser.ParseFile(fset, entry.Name(), nil, 0)
 		if err != nil {
 			t.Fatalf("parse %s: %v", entry.Name(), err)
+		}
+		for _, declaration := range file.Decls {
+			function, ok := declaration.(*ast.FuncDecl)
+			if !ok || function.Name.Name != "writeJSON" || function.Body == nil {
+				continue
+			}
+			ast.Inspect(function.Body, func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				if ok && isResponseEncoder(call) {
+					responseWriterHelperEncodes[call.Pos()] = true
+				}
+				return true
+			})
 		}
 		ast.Inspect(file, func(node ast.Node) bool {
 			if spec, ok := node.(*ast.TypeSpec); ok {
@@ -48,7 +62,7 @@ func TestHTTPResponsesDoNotUseRawAnyMaps(t *testing.T) {
 				t.Errorf("%s: HTTP response uses an untyped JSON collection", fset.Position(call.Pos()))
 				return true
 			}
-			if isResponseEncoder(call) && len(call.Args) == 1 && isUntypedJSONCollection(call.Args[0]) {
+			if isResponseEncoder(call) && !responseWriterHelperEncodes[call.Pos()] && len(call.Args) == 1 && isUntypedJSONCollection(call.Args[0]) {
 				t.Errorf("%s: HTTP response encoder uses an untyped JSON collection", fset.Position(call.Pos()))
 			}
 			return true
@@ -84,22 +98,88 @@ func containsUntypedJSONValue(expr ast.Expr) bool {
 }
 
 func isUntypedJSONCollection(expr ast.Expr) bool {
+	return isUntypedJSONExpression(expr, map[any]bool{})
+}
+
+func isUntypedJSONExpression(expr ast.Expr, seen map[any]bool) bool {
 	if paren, ok := expr.(*ast.ParenExpr); ok {
-		return isUntypedJSONCollection(paren.X)
+		return isUntypedJSONExpression(paren.X, seen)
 	}
-	literal, ok := expr.(*ast.CompositeLit)
-	if !ok {
-		return false
-	}
-	switch collection := literal.Type.(type) {
-	case *ast.MapType:
-		key, keyOK := collection.Key.(*ast.Ident)
-		return keyOK && key.Name == "string" && containsUntypedJSONValue(collection.Value)
-	case *ast.ArrayType:
-		return containsUntypedJSONValue(collection.Elt)
+	switch value := expr.(type) {
+	case *ast.CompositeLit:
+		return isUntypedJSONType(value.Type, seen)
+	case *ast.Ident:
+		return isUntypedJSONObject(value.Obj, value, seen)
 	default:
 		return false
 	}
+
+}
+
+func isUntypedJSONType(expr ast.Expr, seen map[any]bool) bool {
+	switch collection := expr.(type) {
+	case *ast.MapType:
+		key, keyOK := collection.Key.(*ast.Ident)
+		return keyOK && key.Name == "string" && isUntypedJSONValueType(collection.Value, seen)
+	case *ast.ArrayType:
+		return isUntypedJSONValueType(collection.Elt, seen)
+	case *ast.Ident:
+		return collection.Name == "any" || isUntypedJSONObject(collection.Obj, collection, seen)
+	case *ast.StarExpr:
+		return isUntypedJSONType(collection.X, seen)
+	case *ast.ParenExpr:
+		return isUntypedJSONType(collection.X, seen)
+	default:
+		return false
+	}
+}
+
+func isUntypedJSONValueType(expr ast.Expr, seen map[any]bool) bool {
+	switch value := expr.(type) {
+	case *ast.Ident:
+		return value.Name == "any" || value.Name == "interface{}" || isUntypedJSONObject(value.Obj, value, seen)
+	case *ast.InterfaceType:
+		return value.Methods == nil || len(value.Methods.List) == 0
+	case *ast.ArrayType:
+		return isUntypedJSONValueType(value.Elt, seen)
+	case *ast.MapType:
+		return isUntypedJSONValueType(value.Key, seen) || isUntypedJSONValueType(value.Value, seen)
+	case *ast.StarExpr:
+		return isUntypedJSONValueType(value.X, seen)
+	case *ast.ParenExpr:
+		return isUntypedJSONValueType(value.X, seen)
+	default:
+		return false
+	}
+}
+
+func isUntypedJSONObject(object *ast.Object, identifier *ast.Ident, seen map[any]bool) bool {
+	if object == nil || seen[object.Decl] {
+		return false
+	}
+	seen[object.Decl] = true
+	switch declaration := object.Decl.(type) {
+	case *ast.TypeSpec:
+		return isUntypedJSONType(declaration.Type, seen)
+	case *ast.ValueSpec:
+		if declaration.Type != nil {
+			return isUntypedJSONType(declaration.Type, seen)
+		}
+		for i, name := range declaration.Names {
+			if name == identifier && i < len(declaration.Values) {
+				return isUntypedJSONExpression(declaration.Values[i], seen)
+			}
+		}
+	case *ast.Field:
+		return isUntypedJSONType(declaration.Type, seen)
+	case *ast.AssignStmt:
+		for i, target := range declaration.Lhs {
+			if name, ok := target.(*ast.Ident); ok && name == identifier && i < len(declaration.Rhs) {
+				return isUntypedJSONExpression(declaration.Rhs[i], seen)
+			}
+		}
+	}
+	return false
 }
 
 func isResponseEncoder(call *ast.CallExpr) bool {

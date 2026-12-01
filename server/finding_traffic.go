@@ -292,7 +292,7 @@ func (s *Server) getFindingTrafficDetail(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	store := s.evidenceStore()
-	var result any
+	var result responsegetFindingTrafficDetail
 	err = store.WithBinding(r.Context(), id, bid, func(b db.FindingTrafficBinding) error {
 		req, err := readEvidencePreview(store, b.Snapshot, "request", 0, 8192)
 		if err != nil {
@@ -302,7 +302,7 @@ func (s *Server) getFindingTrafficDetail(w http.ResponseWriter, r *http.Request)
 		if err != nil {
 			return err
 		}
-		result = map[string]any{"binding": b, "request": req, "response": resp}
+		result = responsegetFindingTrafficDetail{Binding: b, Request: req, Response: resp}
 		return nil
 	})
 	if err != nil {
