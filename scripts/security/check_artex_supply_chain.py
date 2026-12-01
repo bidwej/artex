@@ -126,6 +126,66 @@ def inspect_repository(root: Path) -> list[Finding]:
         findings.append(Finding(release_path.relative_to(root), "release image provenance must be enabled"))
     if not re.search(r"(?m)^\s+sbom:\s*true\s*$", release_workflow):
         findings.append(Finding(release_path.relative_to(root), "release image SBOM generation must be enabled"))
+    if "ghcr.io/${{ github.repository }}-${{ matrix.name }}" not in release_workflow:
+        findings.append(
+            Finding(release_path.relative_to(root), "sandbox images must publish under this fork's namespace")
+        )
+
+    for compose_name in ("docker-compose.yml", "docker-compose.ghcr.yml"):
+        compose_path = root / compose_name
+        compose_text = compose_path.read_text(encoding="utf-8")
+        panel = _service_body(compose_text, "artex")
+        runner = _service_body(compose_text, "artex-runner")
+        if panel is None or "/var/run/docker.sock" in panel:
+            findings.append(
+                Finding(Path(compose_name), "the ARTEX panel must never mount the Docker socket")
+            )
+        elif (
+            "ARTEX_SANDBOX: ${ARTEX_SANDBOX:-required}" not in panel
+            or "ARTEX_RUNNER_TOKEN" not in panel
+            or "runner-net" not in panel
+            or "artex-runner:" not in panel
+        ):
+            findings.append(
+                Finding(Path(compose_name), "the panel must require the authenticated sandbox runner by default")
+            )
+        if (
+            runner is None
+            or "/var/run/docker.sock:/var/run/docker.sock" not in runner
+            or "runner-net" not in runner
+            or "ports:" in runner
+            or compose_text.count("/var/run/docker.sock:/var/run/docker.sock") != 1
+            or not re.search(r"(?m)^  runner-net:\s*\n    internal:\s*true\s*$", compose_text)
+        ):
+            findings.append(
+                Finding(
+                    Path(compose_name),
+                    "only the internal, un-published runner service may mount the Docker socket",
+                )
+            )
+        if compose_name == "docker-compose.ghcr.yml":
+            expected_images = {
+                "artex": "ghcr.io/bidwej/bidwej-artex:",
+                "artex-runner": "ghcr.io/bidwej/bidwej-artex-runner:",
+                "artex-worker": "ghcr.io/bidwej/bidwej-artex-worker:",
+                "artex-egress-proxy": "ghcr.io/bidwej/bidwej-artex-egress-proxy:",
+            }
+            for service_name, expected_prefix in expected_images.items():
+                body = _service_body(compose_text, service_name)
+                images = re.findall(r"(?m)^    image:\s*(\S+)\s*$", body or "")
+                if not images or any(not image.startswith(expected_prefix) for image in images):
+                    findings.append(
+                        Finding(
+                            Path(compose_name),
+                            f"{service_name} must use this fork's {expected_prefix[:-1]} package",
+                        )
+                    )
+
+    for removed_path in (Path("skills/php2shell"), Path("scripts/poc/php2shell")):
+        if any((root / removed_path).rglob("*")):
+            findings.append(
+                Finding(removed_path, "the Defender-flagged PHP2Shell PoC/skill must stay out of the checkout")
+            )
 
     update_check_path = root / "server" / "update_check.go"
     update_check = update_check_path.read_text(encoding="utf-8")

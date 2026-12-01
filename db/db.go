@@ -361,6 +361,9 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.seedDefaultInterceptRulesV3(); err != nil {
 		return fmt.Errorf("seed intercept rules v3: %w", err)
 	}
+	if err := d.seedDefaultInterceptRulesV4(); err != nil {
+		return fmt.Errorf("seed intercept rules v4: %w", err)
+	}
 	if err := d.restoreBuiltinDenyRules(); err != nil {
 		return fmt.Errorf("restore built-in deny rules: %w", err)
 	}
@@ -505,4 +508,29 @@ func (d *DB) seedDefaultInterceptRulesV3() error {
 		}
 	}
 	return d.SetSetting("intercept_default_rules_v3", "done")
+}
+
+// These are the pre-fix seed patterns upgraded by v4. Keep them only as
+// migration inputs; builtin_rules.go owns the current definitions.
+const oldRecursiveForceDeletePattern = `(?i)\brm\b.{0,80}(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|--recursive|--no-preserve-root)`
+const oldDestructiveSystemCommandsPattern = `(?i)\b(rm\s+-rf\s+/|mkfs|dd\s+if=|:\(\)\s*\{|shutdown|reboot|>\s*/dev/sd)`
+
+// seedDefaultInterceptRulesV4 upgrades the old recursive-force-delete patterns
+// in place. It runs on existing databases whose v1/v2 seed flags already say
+// done; operator-edited rules are preserved because only exact old patterns
+// are replaced.
+func (d *DB) seedDefaultInterceptRulesV4() error {
+	if v, _, _ := d.GetSetting("intercept_default_rules_v4"); v == "done" {
+		return nil
+	}
+	updates := []struct{ name, old, current string }{
+		{"[built-in] Recursive force delete rm -rf", oldRecursiveForceDeletePattern, recursiveForceDeletePattern},
+		{"[built-in] Destructive system commands", oldDestructiveSystemCommandsPattern, destructiveSystemCommandsPattern},
+	}
+	for _, update := range updates {
+		if _, err := d.Exec(`UPDATE intercept_rules SET pattern=$1 WHERE name=$2 AND pattern=$3`, update.current, update.name, update.old); err != nil {
+			return fmt.Errorf("rule %q: %w", update.name, err)
+		}
+	}
+	return d.SetSetting("intercept_default_rules_v4", "done")
 }

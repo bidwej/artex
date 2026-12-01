@@ -50,18 +50,39 @@ class RepositoryPolicyTests(unittest.TestCase):
     def _write_project(self, root: Path) -> None:
         (root / "docker-compose.yml").write_text(
             "services:\n  postgres:\n    image: postgres:16\n"
-            "  artex:\n    build:\n      context: .\n    image: artex:local\n",
+            "  artex:\n    build:\n      context: .\n    image: artex:local\n"
+            "    depends_on:\n      artex-runner:\n        condition: service_healthy\n"
+            "    environment:\n      ARTEX_SANDBOX: ${ARTEX_SANDBOX:-required}\n"
+            "      ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?required}\n"
+            "    networks:\n      - runner-net\n"
+            "  artex-runner:\n    image: artex-runner:local\n"
+            "    networks:\n      - runner-net\n"
+            "    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n"
+            "    environment:\n      ARTEX_RUNNER_TOKEN: required\n"
+            "networks:\n  runner-net:\n    internal: true\n",
             encoding="utf-8",
         )
         (root / "docker-compose.ghcr.yml").write_text(
             "services:\n  artex:\n"
-            "    image: ghcr.io/bidwej/bidwej-artex:${ARTEX_IMAGE_TAG:-latest}\n",
+            "    image: ghcr.io/bidwej/bidwej-artex:${ARTEX_IMAGE_TAG:-latest}\n"
+            "    depends_on:\n      artex-runner:\n        condition: service_healthy\n"
+            "    environment:\n      ARTEX_SANDBOX: ${ARTEX_SANDBOX:-required}\n"
+            "      ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?required}\n"
+            "    networks:\n      - runner-net\n"
+            "  artex-runner:\n    image: ghcr.io/bidwej/bidwej-artex-runner:latest\n"
+            "    networks:\n      - runner-net\n"
+            "    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n"
+            "    environment:\n      ARTEX_RUNNER_TOKEN: required\n"
+            "  artex-worker:\n    image: ghcr.io/bidwej/bidwej-artex-worker:latest\n"
+            "  artex-egress-proxy:\n    image: ghcr.io/bidwej/bidwej-artex-egress-proxy:latest\n"
+            "networks:\n  runner-net:\n    internal: true\n",
             encoding="utf-8",
         )
         workflow = root / ".github" / "workflows" / "release.yml"
         workflow.parent.mkdir(parents=True)
         workflow.write_text(
             "images: ghcr.io/${{ github.repository }}\n"
+            "          images: ghcr.io/${{ github.repository }}-${{ matrix.name }}\n"
             "          provenance: true\n          sbom: true\n",
             encoding="utf-8",
         )
@@ -98,6 +119,17 @@ class RepositoryPolicyTests(unittest.TestCase):
                     "this fork's GHCR image" in finding.reason
                     for finding in inspect_repository(root)
                 )
+            )
+
+    def test_rejects_removed_php2shell_poc_paths(self) -> None:
+        with TemporaryDirectory() as directory_name:
+            root = Path(directory_name)
+            self._write_project(root)
+            removed_poc = root / "scripts" / "poc" / "php2shell" / "payload.py"
+            removed_poc.parent.mkdir(parents=True)
+            removed_poc.write_text("# should stay absent\n", encoding="utf-8")
+            self.assertTrue(
+                any("PHP2Shell PoC/skill" in finding.reason for finding in inspect_repository(root))
             )
 
 
