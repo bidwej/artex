@@ -74,11 +74,12 @@ is enabled. The pinned Betterleaks wrapper and generated Forgejo scanner
 workflow provide secret scanning without adding a scanner dependency to this
 Go/TypeScript repository.
 
-- Go: `govulncheck@v1.10.0` initially reported reachable module and Go
-  standard-library vulnerabilities. The fork checkout now upgrades
-  `klauspost/compress`, `golang.org/x/net`, `golang.org/x/crypto`,
-  `gorilla/websocket`, and `andybalholm/brotli`, and pins `go1.26.11` in
-  `go.mod`. A repeat scan reported **no vulnerabilities found**.
+- Go: `govulncheck` found standard-library vulnerabilities in Go 1.27.0,
+  fixed in Go 1.27.4. The module now requires Go 1.27.4, and all Go builder
+  images and release builds use that version. The dependency updates include
+  `pgx`, `klauspost/compress`, `go-mitmproxy`, `golang.org/x/net`,
+  `golang.org/x/crypto`, `golang.org/x/text`, `gorilla/websocket`, and
+  `andybalholm/brotli`; the updated scan result is recorded below.
 - Frontend: the initial `npm audit --package-lock-only` reported 25
   advisories (2 critical, 15 high, 8 moderate). `npm audit fix
   --ignore-scripts` updated the lockfile; a repeat `npm audit` reported **0
@@ -166,7 +167,7 @@ Any fixes must be reviewed and scanned again before use.
 
 ## Validation record
 
-- `govulncheck@v1.10.0 ./...`, with Go 1.26.11: **no vulnerabilities found**.
+- `govulncheck ./...`, with Go 1.27.4: **no vulnerabilities found**.
 - `npm audit`: **0 vulnerabilities**.
 - `npm audit --package-lock-only` in `skills/api-recon/scripts`: **0
   vulnerabilities**.

@@ -156,7 +156,7 @@ update_docker(){
 
 # ── (2) Local build update ──────────────────────────────
 update_local(){
-  command -v go >/dev/null 2>&1 || die "Go (>=1.26) not detected: https://go.dev/dl/"
+  command -v go >/dev/null 2>&1 || die "Go (>=1.27.4) not detected: https://go.dev/dl/"
   [ -f config.json ] || warn "config.json not found — use ./install.sh instead for a first-time deployment"
   ok "Go: $(go version)"
   LDFLAGS="-X main.version=${BUILD_VERSION}"

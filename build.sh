@@ -87,7 +87,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-command -v go >/dev/null 2>&1 || die "Go not detected (the project requires Go 1.26 or newer)"
+command -v go >/dev/null 2>&1 || die "Go not detected (the project requires Go 1.27.4 or newer)"
 
 ARTEX_GOSUMDB="${ARTEX_GOSUMDB:-sum.golang.org}"
 if [ -z "${ARTEX_BUILD_VERSION:-}" ]; then
