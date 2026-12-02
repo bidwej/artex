@@ -14,7 +14,6 @@ and every finding stays bound to the assets and HTTP traffic that prove it.
 
 [![Release](https://img.shields.io/github/v/release/bidwej/bidwej-artex?label=release&color=6b34db)](https://github.com/bidwej/bidwej-artex/releases)
 [![License](https://img.shields.io/github/license/bidwej/bidwej-artex?color=6b34db)](LICENSE)
-[![CI](https://github.com/bidwej/bidwej-artex/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bidwej/bidwej-artex/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/github/go-mod/go-version/bidwej/bidwej-artex?color=6b34db)](go.mod)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/VKyvMTcgXh)
 
@@ -1030,7 +1029,8 @@ CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
 - Frontend: `cd web && npm run dev` (`/api` is reverse-proxied to the backend, with hot reload)
 - Tests: `go test ./...`
 - Reproduce the fast CI checks locally: `./scripts/verify.sh` (add `--full` for `-race` and the static web build; add `--security` for `govulncheck`)
-- Security scan: install `govulncheck` and run `./scripts/verify.sh --security` (CI runs this on every push and pull request)
+- CI runs through Forgejo Actions on pushes to `main`; see [Forgejo CI](docs/guides/forgejo-ci.md) for runner requirements and trigger scope.
+- Security scan: install `govulncheck` and run `./scripts/verify.sh --security` (Forgejo CI runs this on pushes to `main`)
 - Mock preview (no backend): `cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
 
 ---

@@ -1,0 +1,198 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ forgejo.ref }}
+  cancel-in-progress: true
+
+jobs:
+  supply-chain:
+    name: ARTEX supply-chain regression guard
+    runs-on: self-hosted
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: https://github.com/actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Check source and image policy
+        run: |
+          unset GITHUB_TOKEN FORGEJO_TOKEN
+          python3 scripts/security/check_artex_supply_chain.py
+          python3 scripts/security/test_check_artex_supply_chain.py
+
+  go:
+    runs-on: self-hosted
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: artex
+          POSTGRES_PASSWORD: testpass
+          POSTGRES_DB: artextest
+        options: >-
+          --health-cmd "pg_isready -U artex"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ARTEX_PG_DSN: postgres://artex:testpass@postgres:5432/artextest?sslmode=disable
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: https://github.com/actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build, vet, test and exercise SQL scripts
+        run: |
+          unset GITHUB_TOKEN FORGEJO_TOKEN
+          set -euo pipefail
+          files=$(gofmt -l $(git ls-files '*.go'))
+          if [ -n "$files" ]; then echo "gofmt required:"; echo "$files"; exit 1; fi
+          go build ./...
+          GOOS=darwin GOARCH=arm64 go build ./...
+          GOOS=darwin GOARCH=amd64 go build ./...
+          GOOS=windows GOARCH=amd64 go build ./...
+          go vet ./...
+          go test -p 1 ./...
+          if ! command -v psql >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y --no-install-recommends postgresql-client
+          fi
+          SQL_DSN=postgres://artex:testpass@postgres:5432/artextest_sqlscripts?sslmode=disable
+          psql "$ARTEX_PG_DSN" -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE artextest_sqlscripts'
+          psql "$SQL_DSN" -X -q -v ON_ERROR_STOP=1 -f db/schema.sql
+          for f in db/migrations/*.sql; do psql "$SQL_DSN" -X -q -v ON_ERROR_STOP=1 -f "$f"; done
+          psql "$SQL_DSN" -X -v ON_ERROR_STOP=1 -f scripts/sql/20261115-task-query-indexes.sql
+          psql "$SQL_DSN" -X -v ON_ERROR_STOP=1 -f scripts/sql/20261115-task-query-indexes.rollback.sql
+          export ARTEX_PG_DSN=postgres://artex:testpass@postgres:5432/artextest_race?sslmode=disable
+          go test -race -p 1 ./agent ./archivestore ./cmd/artex ./config ./db ./evidence ./guard \
+            ./intercept ./llmpool ./llmrec ./mcphttp ./notify ./server ./sidequestion ./traffic ./traffic/rewrite
+
+  go-stable:
+    runs-on: self-hosted
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: artex
+          POSTGRES_PASSWORD: testpass
+          POSTGRES_DB: artextest
+        options: >-
+          --health-cmd "pg_isready -U artex"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ARTEX_PG_DSN: postgres://artex:testpass@postgres:5432/artextest?sslmode=disable
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: https://github.com/actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: stable
+          cache: false
+      - name: Advisory check against the latest Go release
+        continue-on-error: true
+        run: |
+          unset GITHUB_TOKEN FORGEJO_TOKEN
+          set -euo pipefail
+          go version
+          go build ./...
+          go vet ./...
+          go test -p 1 ./...
+
+  govulncheck:
+    runs-on: self-hosted
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: https://github.com/actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: https://github.com/golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f
+        with:
+          go-version-file: go.mod
+          go-package: ./...
+
+  shell:
+    runs-on: self-hosted
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check shell scripts
+        run: |
+          unset GITHUB_TOKEN FORGEJO_TOKEN
+          set -euo pipefail
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y --no-install-recommends shellcheck
+          fi
+          shellcheck -S warning install.sh update.sh start.sh scripts/backup.sh scripts/verify.sh reset-password.sh scripts/extract-changelog-section.sh scripts/test-extract-changelog-section.sh .github/scripts/bot.sh scripts/test-bot-context.sh scripts/test-start-sh.sh
+          bash scripts/test-extract-changelog-section.sh
+          bash scripts/test-start-sh.sh
+          bash scripts/test-bot-context.sh
+
+  web:
+    runs-on: self-hosted
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: https://github.com/actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+      - name: Install and validate web app
+        run: |
+          unset GITHUB_TOKEN FORGEJO_TOKEN
+          set -euo pipefail
+          npm ci
+          npx biome ci .
+          npx tsc --noEmit
+          npm run test:polling
+          npm run test:replay
+          npm run test:upload
+          npm run test:traffic-stream
+          npm run test:sse
+          npm run test:auth
+          npm run test:tamper-hooks
+          npm run test:i18n
+          npm run test:navigation
+          npm run test:chat-filter
+          npm run test:bash
+          npm run test:openai-compatible
+          npm run test:reducers
+          npm run test:activity-merge
+          npm run test:chat-mentions
+          npm run test:format
+          npm run test:http-href
+          npm run build:static
+
+  python:
+    runs-on: self-hosted
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: https://github.com/actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Check Python scripts
+        run: |
+          unset GITHUB_TOKEN FORGEJO_TOKEN
+          python3 scripts/posture_check_test.py
+          python3 -m unittest discover -s scripts/benchmark -p 'test_*.py' -v
